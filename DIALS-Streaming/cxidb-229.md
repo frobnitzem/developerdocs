@@ -96,5 +96,5 @@ The upstream `examples/cxidb-229` files are out of date with `phil.py`:
   during refinement) have not been summarized, and the results have not been compared
   with the reference processing in the CXIDB deposit. Only the first 40 of 943
   frames were used, so the 45% integration rate says nothing about the full run.
-- With `mpi4py` broken (see README), stills_process ran as single processes per worker.
-  No errors or tracebacks were found in the logs.
+- A rerun on the image with the source-built `mpi4py` gave the same counts (18 / 20 / 2) and
+  no tracebacks, so the outcome is reproducible.

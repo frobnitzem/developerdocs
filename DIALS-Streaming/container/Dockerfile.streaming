@@ -22,6 +22,11 @@ COPY with_conda.sh /
 ARG JOBS=3
 RUN /with_conda.sh 'cd $DIALS_DIR/build && libtbx.configure dxtbx && ./bin/libtbx.scons --config=force -j$JOBS'
 
+# dxtbx's StreamLCLStreamer imports PSCalib (psana's geometry package); install the
+# vendored subset instead of the psana conda package.
+COPY pscalib-vendor /usr/src/pscalib-vendor
+RUN /with_conda.sh 'pip install /usr/src/pscalib-vendor'
+
 COPY dials_streaming /usr/src/dials_streaming
 RUN cd /usr/src/dials_streaming && /with_conda.sh 'pip install -e .'
 

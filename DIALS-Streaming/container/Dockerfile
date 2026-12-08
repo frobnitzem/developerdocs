@@ -19,7 +19,10 @@ RUN cd dials-installer && python bin/install.py
 COPY with_dials.sh /
 RUN chmod +x /with_dials.sh
 
-RUN PATH=$DIALS_DIR/conda_base/bin:$PATH pip install mysqlclient mpi4py
+# mpi4py is built from source against the image's MPI (mpicc -shared) so the MPI
+# ABI is explicit; a pip wheel expects libmpi.so.12 and fails to import here.
+RUN PATH=$DIALS_DIR/conda_base/bin:$PATH pip install mysqlclient \
+ && PATH=$DIALS_DIR/conda_base/bin:$PATH MPICC="mpicc -shared" pip install --no-cache-dir --no-binary=mpi4py mpi4py
 
 #RUN MYSQLCLIENT_CFLAGS="-I/usr/include/mariadb -I/usr/include/mariadb/mysql" \
 #    MYSQLCLIENT_LDFLAGS="-L/usr/lib/x86_64-linux-gnu/ -lmariadb" \

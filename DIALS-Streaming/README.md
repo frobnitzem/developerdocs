@@ -5,7 +5,8 @@ frames over ZeroMQ and processes them with DIALS/cctbx (`dials.stills_process`:
 spotfinding, indexing, integration). This page covers building the container,
 testing it with a public dataset, and pointing it at LCLStreamer.
 
-Status (2026-12-08): the container builds and the emulator → orchestrator →
+Status (2026-12-08): the container (with a source-built `mpi4py` and a vendored
+`PSCalib`) builds and the emulator → orchestrator →
 `dials.stills_process` path runs end to end on public data (see
 [cxidb-229.md](cxidb-229.md)). The lclstreamer → dials_streaming path has not
 been run yet. The open items are at the bottom.
@@ -79,13 +80,12 @@ because the host's MPI libraries are what get used there. Check the facility's d
 and the host `mpirun --version`.
 
 - The lclstreamer pixi env pins conda-forge `mpi4py-4.1.0` built against Open MPI 4.1.6
-  on s3df. The `dials` image currently has `mpi4py` 4.1.2 from pip, linked against
-  Debian's mpich, and `import mpi4py.MPI` **fails** (`libmpi.so.12` not found).
-  `dials.stills_process` falls back to one process. The emulator/orchestrator test does
-  not need MPI (it uses `multiprocessing`).
-- Build `mpi4py` from source against the MPI you want:
-  `MPICC="mpicc -shared" pip install --no-cache-dir --no-binary=mpi4py mpi4py`
-  (not yet applied to `container/Dockerfile`).
+  on s3df. The container builds `mpi4py` from source against the image's Debian MPICH
+  4.0.2 (`container/Dockerfile`). A pip wheel expects `libmpi.so.12` and fails to import.
+  Whether the HPC host's MPI libraries can be bound over this one under `apptainer` is
+  not tested here; check the facility's docs for the ABI-compatible MPI.
+- Recipe: `MPICC="mpicc -shared" pip install --no-cache-dir --no-binary=mpi4py mpi4py`
+  (applied in `container/Dockerfile`; `from mpi4py import MPI` works in the image).
 
 ## Running
 
@@ -137,10 +137,10 @@ either the server certificate or the pixi env's CA bundle).
 
 ## Open items
 
-- Apply the mpi4py source build and re-verify.
-- Vendor `GeometryAccess` (dxtbx `StreamLCLStreamer` does a module-level
-  `from PSCalib.GeometryAccess import GeometryAccess`, and `PSCalib` is not installable
-  from PyPI). The cxidb-229 path does not use it.
+- `PSCalib` is vendored in `container/pscalib-vendor/` (a subset of lcls2
+  `psana/pscalib/geometry`, BSD-3), so the image needs no psana. dxtbx's
+  `get_jungfrau_detector_asic` builds a 64-panel Jungfrau 4M detector from it. A dxtbx PR
+  adds a psana2 fallback for the `GeometryAccess` import, as `SegGeometryStore` already has.
 - Run lclstreamer at PR #51 against a real run, direct path first, then the API path.
 - Compare the stills_process results with the dials.stills_process reference for
   cxidb-229 (the run so far shows the pipeline works, not that results are correct).
