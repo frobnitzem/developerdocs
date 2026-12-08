@@ -1,0 +1,32 @@
+stream_api = nxmx
+registry {
+    registry = *phil
+    phil {
+        process_params = /data/dsp_cyt.phil
+    }
+}
+output {
+    output_dir = /data/out/
+}
+compression {
+    algorithm = zstd
+}
+networking {
+    n_pools_per_node = 1
+    n_archivers_per_node = 5
+    external_source_mode = bind
+    ip {
+        compute_source = 127.0.0.1 
+    }
+    ports {
+        compute_source = 31001
+    }
+}
+emulator {
+    nproc = 1
+    cache_directory = /data/cache
+    maximum_images = 40
+    image_rate = 20
+    run_id = 804
+    master_file_name = /data/run_000804.JF07T32V01_master.h5
+}

@@ -1,0 +1,28 @@
+FROM dials
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# dials_streaming and lclstreamer's Simplon serializer are a matched pair with the
+# streaming branch of dxtbx (Stream*.py format classes, nxmx_stream_writer, and C++
+# changes to the detector model), none of which is in a DIALS release.
+# Swap it in and recompile the dxtbx extensions.
+RUN apt update && apt install -y make && rm -rf /var/lib/apt/lists/*
+
+ARG DXTBX_REF=4aad03ba9f895e9ebb3acefabd395cda3d1f75a3
+RUN git clone --filter=blob:none https://github.com/cctbx/dxtbx.git /tmp/dxtbx \
+ && git -C /tmp/dxtbx checkout $DXTBX_REF \
+ && rm -rf $DIALS_DIR/modules/dxtbx /tmp/dxtbx/.git \
+ && mv /tmp/dxtbx $DIALS_DIR/modules/dxtbx
+# add conda env setup (also provides the conda compiler environment for the build)
+COPY with_conda.sh /
+
+# The installer ships a stale SCons configure cache and no object files, so the whole
+# tree compiles from source (the dxtbx branch changes the shared Panel/Detector headers,
+# so dials' extensions must be rebuilt too). --config=force re-runs the configure probes.
+ARG JOBS=3
+RUN /with_conda.sh 'cd $DIALS_DIR/build && libtbx.configure dxtbx && ./bin/libtbx.scons --config=force -j$JOBS'
+
+COPY dials_streaming /usr/src/dials_streaming
+RUN cd /usr/src/dials_streaming && /with_conda.sh 'pip install -e .'
+
+ENTRYPOINT [ "/with_conda.sh" ]
