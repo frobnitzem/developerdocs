@@ -1,0 +1,18 @@
+name: "lclstreamer"
+backend: "slurm"
+resources:
+    duration: 60
+    node_count: 1
+    processes_per_node: 64
+    cpu_cores_per_process: 1
+    #memory: 17179869184 # not sure this is supported...
+environment:
+    # FIXME: setup a separate cert for nodes on psana
+    #CERTIFIED_CONFIG: "/sdf/home/r/rogersdd/lclstream/certificates/psana"
+    CERTIFIED_CONFIG: "/sdf/home/r/rogersdd/lclstream/certificates/dtn"
+script: |
+    source /sdf/group/lcls/ds/tools/lclstreamer/latest/activation-psana2.sh
+    BASE=/sdf/group/lcls/ds/tools/lclstreamer/latest/.pixi/envs/psana2/bin
+    #export SIT_PSDM_DATA=/sdf/scratch/users/k/kmecseki/tempdata
+    #echo SIT_PSDM_DATA=$SIT_PSDM_DATA
+    $BASE/mpirun $BASE/lclstreamer --config lclstreamer.yaml

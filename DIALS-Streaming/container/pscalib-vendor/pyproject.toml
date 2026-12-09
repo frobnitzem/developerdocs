@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pscalib-vendor"
+version = "0.0+lcls2.547a872"
+description = "Vendored subset of lcls2 psana.pscalib.geometry, importable as PSCalib"
+dependencies = ["numpy"]
+license = {file = "LICENSE.md"}
+
+[tool.setuptools]
+packages = ["PSCalib"]
+
+[tool.setuptools.package-data]
+PSCalib = ["data/*"]

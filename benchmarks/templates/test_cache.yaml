@@ -1,0 +1,25 @@
+# A jobspec for starting a test cache
+
+name: "fastcache"
+backend: "default"
+resources:
+    duration: 360
+    node_count: 1
+    processes_per_node: 1
+    cpu_cores_per_process: 1
+environment:
+    CERTIFIED_CONFIG: "/sdf/home/r/rogersdd/lclstream/certificates/dtn"
+script: |
+    cat >config.json <<__CONFIG__
+    { "inurl":  "tcp://134.79.23.43:40000",
+      "outurl": "tcp://134.79.23.43:40001",
+      "type": 4,
+      "helper_threads": 0,
+      "num_workers": 1,
+      "io_threads": 16,
+      "hwm": 10,
+      "verbose": true
+    }
+    __CONFIG__
+
+    /sdf/group/lcls/ds/tools/fastcache/latest/build/lclstream-fastcache config.json
