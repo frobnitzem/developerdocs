@@ -27,8 +27,8 @@ async def handle(reader, writer, out: Path):
     peer = writer.get_extra_info("peername")
     try:
         first = await reader.readline()
-        if not first:
-            return
+        if not first.strip():
+            return  # a bare TCP probe (e.g. wait_port) sends nothing useful
         hello = json.loads(first)
         op = hello.get("op")
         if op == "ping":

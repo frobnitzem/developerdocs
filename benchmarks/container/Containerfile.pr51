@@ -1,0 +1,63 @@
+# Producer + forwarder + job server, with lclstreamer taken from a local
+# checkout (the pr51 worktree rebased onto feat/timing) instead of a git ref.
+#
+# Same layout as example/Containerfile.simple; differences:
+#   - lclstreamer comes from the named build context `lclstreamer`, so an
+#     unpushed branch can be tested;
+#   - the fastcache binary is copied from the local image
+#     localhost/lclstream-fastcache (built from src/fastcache), which is the
+#     version the metrics gatherer was tested against.
+#
+# Build (from developerdocs/, memory-capped; see benchmarks/README.md):
+#
+#   podman build --network host --memory 10g --memory-swap 10g \
+#     -f benchmarks/container/Containerfile.pr51 \
+#     --build-context lclstreamer=../lclstreamer-pr51 \
+#     -t lclstream-pr51 example/
+#
+# Runtime: psik_api serves job submission over mTLS (certified); the default
+# psik backend spawns lclstreamer and lclstream-fastcache as subprocesses.
+# Pip build only: InternalEventSource and the serializers, no psana.
+
+FROM localhost/lclstream-fastcache:latest AS fastcache
+
+# ubuntu:26.04 ships Python 3.14, which certified's pyo3 deps lack wheels
+# for; build on the python slim image, as the upstream psik_api does.
+FROM python:3.13-slim-trixie AS psik-build
+ARG PSIK_API_VERSION=3.0.0
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git gcc libhdf5-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+# Only what the build needs: not .git, .pixi or tests from the worktree.
+COPY --from=lclstreamer pyproject.toml setup.cfg /src/lclstreamer/
+COPY --from=lclstreamer src /src/lclstreamer/src
+RUN pip install /src/lclstreamer
+RUN pip install mpi4py # required by lclstreamer
+# bitshuffle compiles against the libhdf5-dev above; the final image relies
+# on h5py's bundled libs, so its hdf5 features may fail at run time.
+RUN pip install bitshuffle hdf5plugin # required by lclstreamer
+RUN pip install git+https://github.com/frobnitzem/psik_api@v${PSIK_API_VERSION}
+
+FROM ubuntu:26.04
+
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        file wget ca-certificates openmpi-bin \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=fastcache /usr/local/bin/lclstream-fastcache /usr/local/bin/lclstream-fastcache
+
+# /usr/local on a fresh ubuntu:26.04 image is empty, so no conflicts.
+COPY --from=psik-build /usr/local /usr/local
+
+# Self-signed cert for dev/local use; mount /etc/certified to override.
+RUN certified init 'LCLStream Producer' \
+        --host 127.0.0.1 --host ::1 --host localhost
+
+COPY ./psik_api.json /etc/psik_api.json
+COPY ./psik.json /etc/psik.json
+
+WORKDIR /app/lclstreamer
+CMD ["certified", "serve", "psik_api.main:app", "https://0.0.0.0:4433"]

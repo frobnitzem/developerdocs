@@ -19,7 +19,7 @@ All streams in the paper are replayed data, so the producer's send times are
 the only producer-side timing that matters. fastcache's own record covers
 them. Producer instrumentation is a convenience and a cross-check.
 
-Status: plan. `scripts/collector.py` and `scripts/clockskew.py` exist and work on loopback; nothing else below does yet.
+Status: in progress. Exist and tested on the laptop: `scripts/collector.py`, `scripts/clockskew.py`, `scripts/sink.py`, `scripts/gather_fastcache.py`, and `--timing` in lclstream (`lclstream pull|push|get`) and lclstreamer (branch `feat/timing`). `scripts/analyze.py` (figure 1 and the summary table, T0 only so far) and the T0 driver. Not yet: the dials_streaming hook, `gather_timeline.py`, the T1-T6 drivers, figures 3-5.
 
 ## Layout
 
@@ -126,14 +126,24 @@ the previous message** (they reset). `gather_fastcache.py` SUBs both
 sockets on the cache host and forwards to the collector. The cumulative
 curve is the running sum.
 
-Needed before this is useful:
+Verified locally (T0 smoke test, `localhost/lclstream-fastcache` image,
+`metrics_interval: 1`): pushing 5 x 1 MiB and 2 x 8 KiB messages through the
+cache gave 7 records with 5259264 bytes on both the receiver and the sender
+side, exactly the bytes pushed. So `rc_count` is bytes (the return value of
+`zmq_msg_recv`/`zmq_msg_send`) and `msg_count` is messages.
 
-- The default interval is 10000 messages. For a 100-event test use 1 to 10.
-- Timestamps are milliseconds. That is enough for the buffer curves, not
-  for anything finer.
-- `rc_count` is the sum of `zmq_recv`/`zmq_send` return values as far as I
-  can tell from `threadworker.cpp`. Verify it is bytes, not messages,
-  with a known-size synthetic stream in T0.
+Things to know:
+
+- A final partial interval is never published: nothing flushes at shutdown.
+  The default `metrics_interval` is 10000 messages, so a short run would
+  report nothing. Use 1 (or a small number) in tests, and compare the
+  gathered total with the producer's total.
+- Timestamps are milliseconds on the cache host's clock. `gather_fastcache.py`
+  keeps them as `ts` and adds `rts`, the time the record reached the
+  gatherer.
+- Start the gatherer before the cache (ipc connects lazily). With the
+  container, the metrics sockets live in the container's `/tmp`, so mount a
+  host directory there (`-v $DIR:/tmp`) and pass `--ipc-dir $DIR`.
 - Fill `lclstream_api`'s empty `CacheMetrics` (`time`, `producers`,
   `recvd`, `sent`, `buffered`) from the same stream later. For these
   benchmarks the collector path is independent of the API.
@@ -231,9 +241,15 @@ quantities with one row per site.
 
 ## remote-cmd
 
-Vendor `exosuit/services/remote-cmd/run.py` (and its `run.sh`) into
+We'll use the https://github.com/frobnitzem/remote-cmd/ transport to
+execute commands through persistent SSH tunnels to remote HPC systems.
+The package contains a server run on a remote system and a client
+run on the local one. The `remote shell ...` client passes commands through
+UNIX socket to UNIX socket forwarding rule setup over a normal SSH login.
+
+To use it here, we vendor `exosuit/services/remote-cmd/run.py` (and its `run.sh`) into
 `scripts/` and keep the systems file as `remotes.yaml`, with entries for
-`lux` and `perlmutter`. Each system defines an `--env default` that sets
+`dtn`, `lux` and `perlmutter`. Each system defines an `--env default` that sets
 the working directory and loads what the consumer needs, so
 `remote lux sbatch ...` behaves the same in every test. `run.sh --remote X`
 selects the system. This is only a runner; no benchmark data goes through
@@ -251,6 +267,93 @@ it.
 7. Port the drivers to `run_s3df.sh`: host becomes sdfdtn002
    (134.79.23.42); T4 and T5 run there.
 8. The remote consumers (lux, perlmutter).
+
+## Running (work in progress)
+
+```
+scripts/run.sh local T0            # SIZES="8192 1048576 67117364" COUNT=50
+scripts/run.sh local T3            # checks the hand-started stack, then stops: not implemented
+```
+
+`run.sh` sources `lib.sh` plus `run_local.sh` (laptop) or `run_s3df.sh` (phase
+2, not written). `--remote NAME` is accepted by the grammar but not wired in.
+Each case gets `local/T0/<run id>/` holding `meta.json` (git describe of each
+repo, image ids, host), `clock_<host>.{before,after}.json`, the cache config
+and logs, and `raw/<src>.<host>.jsonl`. The driver ends each case by checking
+that every stage saw the same byte total, and fails if not.
+
+The API and producer are started by hand and the driver only checks them
+(`check_stack`): straight mTLS, probing `:4433` (psik_api) and `:8000` (API)
+with the certified identity in `$CERTIFIED_CONFIG`. There is no oauth2 proxy
+or Dex in this setup.
+
+### Producer image
+
+`container/Containerfile.pr51` builds `localhost/lclstream-pr51`: the
+`example/Containerfile.simple` recipe, with lclstreamer installed from the
+`lclstreamer` named build context (the pr51 worktree rebased onto
+`feat/timing`) and the fastcache binary copied from
+`localhost/lclstream-fastcache`. The build command is in the file header.
+Checked: it contains `SimplonBinarySerializer`, `--timing`, `lclstream-fastcache`,
+`psik` and `certified`. The branch is also on the fork now, so a git ref
+could replace the local context once the history stops changing.
+
+### Findings from the T0 smoke test
+
+The per-stage byte-total check caught two losses. Both are fixed; they are
+kept here because they are how to read an old result.
+
+1. **`lclstream push` dropped its tail on exit** (lclstream `52d94cf`).
+   `pusher` counted a message as sent when `socket.send` queued it, and the
+   process exited with the rest still queued, so a replay longer than the
+   receiver's high-water mark was silently truncated (20 sent, 10 delivered
+   with `hwm: 10`). Fix: `pusher` sets a bounded `LINGER` (60 s) and `push`
+   terminates the context before exiting.
+2. **fastcache dropped messages queued when the last producer
+   disconnected.** The receiver set `shutdown` and called `zmq_close`
+   without draining its PULL socket, so up to `hwm` messages were lost
+   (20 x 1 MiB: 15 arrived). Fix: the receiver keeps reading with
+   `ZMQ_DONTWAIT` until `EAGAIN`, queues and counts each message, and only
+   then sets `shutdown` (fastcache PR #18, `feature/drain`). Runs made before
+   the fix, or with a cache that lacks it, lose their tail and are not usable.
+3. **Don't probe the cache's input port.** A bare TCP connect counts as a
+   producer that came and went and shuts the cache down (`expected_producers`).
+   The driver waits for the cache's log line instead.
+4. **The cache config uses enum names.** Upstream fastcache parses `type` as
+   a string (`"LockFreePush"`); an unrecognized value, such as the old `4`,
+   silently selects `Simple`. `meta.json` records the image named by
+   `FASTCACHE_IMAGE`.
+5. **Shutdown rule.** With `timeout: -1` (the default) only producer
+   connections end a run: all `expected_producers` must have connected and
+   the last must have disconnected. A positive `timeout` is a fallback that
+   arms once the expected producers have connected or a message has arrived
+   (inproc emits no connection events). T0 uses `timeout: -1`.
+
+### First T0 result (laptop, loopback)
+
+`scripts/analyze.py local/T0/<run id>` writes `figures/cumulative.png` and
+`tables/summary.csv`. Runs: cache `d105d40` (image `:dev`), lclstream `52d94cf`.
+
+| size | msgs | bytes (every stage) | producer MB/s | cache in MB/s | consumer MB/s |
+|---|---|---|---|---|---|
+| 8 KB | 50 | 409,600 | ~500 | sub-ms | ~209 |
+| 1 MiB | 50 | 52,428,800 | 1313 | 1248 | 1224 |
+| 67,117,364 B | 10 | 671,173,640 | 1458 | 1465 | 1500 |
+
+Reading it:
+
+- The cache is not the bottleneck on loopback. `fastcache.out` follows
+  `fastcache.in` within 1 ms, with at most one message held (the 8 KB case
+  held up to 8). The rate is set at the producer and the loopback, about
+  1.2-1.5 GB/s.
+- Limits of the measurement: producer and consumer give one aggregate over
+  `[t0, ts]`, drawn as a dashed straight ramp, so only the cache curves show
+  burst structure. fastcache records carry the cache's own 1 ms clock, so
+  the 8 KB case (under 3 ms) and the occupancy panel are resolved only to
+  1 ms, and its MB/s is not meaningful. Clock bound on loopback is about
+  20 microseconds.
+- This is a laptop loopback baseline, not a network number. LAN and WAN
+  cases (plan: T0 on s3df) are still to come.
 
 ## Decisions
 
