@@ -1,0 +1,4 @@
+{ "inurl": "tcp://127.0.0.1:40000", "outurl": "tcp://127.0.0.1:40001",
+  "type": "LockFreePush", "helper_threads": 0, "io_threads": 2, "hwm": 10,
+  "verbose": false, "metrics": true, "metrics_interval": 1,
+  "cache_id": 12345, "expected_producers": 1 }

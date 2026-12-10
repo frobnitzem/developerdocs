@@ -7,9 +7,9 @@ Writes RUN_DIR/figures/cumulative.png and RUN_DIR/tables/summary.csv.
 
 Stages and what each raw file gives:
   fastcache.in / fastcache.out   one record per message window (exact steps)
-  producer / consumer            one aggregate: bytes over [t0, ts].  Drawn as a
-                                 straight ramp between those times (dashed);
-                                 the shape in between is not measured.
+  producer / consumer            windowed records: bytes over [t0, ts] per window
+                                 (LCLSTREAM_TIMING_WINDOW), each drawn as a ramp
+                                 (dashed); a run with one window is one ramp.
 
 Event time: the record's "ts" (the cache's own clock) for fastcache, which is
 1 ms resolution; "ts" for wrapper stages.  Everything is shifted by the
@@ -99,7 +99,7 @@ def analyze(run_dir):
                      "first_s": round(first, 6), "last_s": round(last, 6),
                      "duration_s": round(dur, 6),
                      "mean_MBps": round(total / dur / 1e6, 1) if dur > 0 else "",
-                     "measured": "per-message" if recs[0][3] is None else "aggregate",
+                     "measured": "per-message" if recs[0][3] is None else (f"{len(recs)} windows" if len(recs) > 1 else "aggregate"),
                      "gatherer_lag_ms_max": round(max(lat) * 1e3, 2) if lat else ""})
     ax1.set_ylabel("cumulative MB")
     ax1.set_title(f"{meta['test']}  size={meta.get('size')} B x {meta.get('count')}  "

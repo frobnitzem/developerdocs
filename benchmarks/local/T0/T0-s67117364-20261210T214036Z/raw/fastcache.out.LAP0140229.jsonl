@@ -1,0 +1,12 @@
+{"ts": 1796938837.7147355, "host": "LAP0140229", "src": "fastcache.out", "ev": "start", "cache_id": 12345}
+{"ts": 1796938839.985, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938839.985548, "bytes": 67117364, "n": 1, "seq": 0}
+{"ts": 1796938840.037, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938840.0378046, "bytes": 67117364, "n": 1, "seq": 1}
+{"ts": 1796938840.09, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938840.0910058, "bytes": 67117364, "n": 1, "seq": 2}
+{"ts": 1796938840.142, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938840.1427164, "bytes": 67117364, "n": 1, "seq": 3}
+{"ts": 1796938840.193, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938840.1940877, "bytes": 67117364, "n": 1, "seq": 4}
+{"ts": 1796938840.241, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938840.24146, "bytes": 67117364, "n": 1, "seq": 5}
+{"ts": 1796938840.301, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938840.3018498, "bytes": 67117364, "n": 1, "seq": 6}
+{"ts": 1796938840.351, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938840.3521783, "bytes": 67117364, "n": 1, "seq": 7}
+{"ts": 1796938840.403, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938840.4039903, "bytes": 67117364, "n": 1, "seq": 8}
+{"ts": 1796938840.451, "host": "LAP0140229", "src": "fastcache.out", "ev": "tx", "rts": 1796938840.4519289, "bytes": 67117364, "n": 1, "seq": 9}
+{"ts": 1796938845.4585772, "host": "LAP0140229", "src": "fastcache.out", "ev": "stop"}

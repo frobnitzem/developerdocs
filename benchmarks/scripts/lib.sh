@@ -76,8 +76,28 @@ stop_collector() { [ -n "${COLLECTOR_PID:-}" ] && kill "$COLLECTOR_PID" 2>/dev/n
 
 # clock_offsets WHEN NAME  : WHEN is "before" or "after"
 clock_offsets() {
+    if [ -n "${REMOTE:-}" ]; then remote_clock_offsets "$@"; return; fi
     python3 "$SCRIPTS/clockskew.py" "127.0.0.1:$COLLECTOR_PORT" --name "$2" \
         --out "$RUN_DIR/clock_$2.$1.json" >/dev/null
+}
+
+# remote_clock_offsets WHEN NAME : measure the REMOTE host's clock against the
+# collector.  clockskew.py is shipped inline (base64, no file left on the
+# remote) and run there through remote-cmd; the JSON line it prints is stored
+# as $RUN_DIR/clock_NAME.WHEN.json, same as the local case.  The server is
+# REMOTE_CLOCK_SERVER (HOST:PORT as seen from the remote; default
+# $COLLECTOR_HOST:$COLLECTOR_PORT).
+remote_clock_offsets() {
+    [ -x "$REMOTE_BIN" ] || die "remote client not found at $REMOTE_BIN (set REMOTE_BIN)"
+    local srv=${REMOTE_CLOCK_SERVER:-${COLLECTOR_HOST:-127.0.0.1}:$COLLECTOR_PORT} b64 out
+    b64=$(base64 -w0 "$SCRIPTS/clockskew.py")
+    out=$(timeout "${CLOCK_TIMEOUT:-120}" "$REMOTE_BIN" shell "$REMOTE" --env default \
+        "python3 -c 'import base64;exec(base64.b64decode(\"$b64\"))' $srv --name $2" \
+        2>/dev/null | grep '^{' | tail -n1) || true
+    case "$out" in
+        '{'*'"offset"'*) printf '%s\n' "$out" >"$RUN_DIR/clock_$2.$1.json";;
+        *) note "WARNING: remote clock measurement ($1) on $REMOTE failed";;
+    esac
 }
 
 # check_stack : the API and producer are started by hand; only verify them.
@@ -97,4 +117,27 @@ check_stack() {
         esac
         note "$name on :$port ok (HTTP $code)"
     done
+}
+
+# start_consumer URL TIMING LOG : run the consumer in the background; sets $P.
+# Local: `lclstream pull`.  With --remote NAME (REMOTE set): run
+# $REMOTE_CONSUMER on that system through remote-cmd (its --env default).
+# REMOTE_CONSUMER may use %URL% and %TIMING%, e.g.
+#   REMOTE_CONSUMER='/lustre/.../run_dials.sh %URL%'
+# CONSUMER_URL / CONSUMER_TIMING override what the remote side dials / reports
+# to (it cannot reach this host's loopback).
+REMOTE_BIN="${REMOTE_BIN:-$BENCH/../../../../exosuit/src/remote-cmd/.venv/bin/remote}"
+start_consumer() {
+    local url=$1 timing=$2 log=$3
+    if [ -z "${REMOTE:-}" ]; then
+        timeout "$CASE_TIMEOUT" "$LCLSTREAM" pull -q -d "$url" --timing "$timing" >/dev/null 2>"$log" &
+    else
+        [ -x "$REMOTE_BIN" ] || die "remote client not found at $REMOTE_BIN (set REMOTE_BIN)"
+        url=${CONSUMER_URL:-$url}; timing=${CONSUMER_TIMING:-$timing}
+        local cmd=${REMOTE_CONSUMER:-"lclstream pull -q -d %URL% --timing %TIMING% >/dev/null"}
+        cmd=${cmd//%URL%/$url}; cmd=${cmd//%TIMING%/$timing}
+        note "remote consumer on $REMOTE: $cmd"
+        timeout "$CASE_TIMEOUT" "$REMOTE_BIN" shell "$REMOTE" --env default "$cmd" >/dev/null 2>"$log" &
+    fi
+    P=$!
 }

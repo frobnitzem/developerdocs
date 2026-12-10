@@ -1,0 +1,6 @@
+stage,bytes,messages,first_s,last_s,duration_s,mean_MBps,measured,gatherer_lag_ms_max
+producer,40960000,5000,0.0,0.067596,0.067596,606.0,62 windows,
+fastcache.in,40960000,5000,0.003037,0.083037,0.08,512.0,per-message,18.77
+fastcache.out,40960000,5000,0.003037,0.083037,0.08,512.0,per-message,17.42
+consumer,40960000,5000,0.003922,0.100739,0.096817,423.1,91 windows,
+cache.peak_occupancy,835584,,,,,,,

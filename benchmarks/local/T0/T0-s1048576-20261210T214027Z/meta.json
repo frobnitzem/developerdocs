@@ -1,0 +1,24 @@
+{
+ "run": "T0-s1048576-20261210T214027Z",
+ "site": "local",
+ "test": "T0",
+ "started": 1796938828.7793565,
+ "host": "LAP0140229",
+ "uname": "Linux-6.8.0-149-generic-x86_64-with-glibc2.35",
+ "cpus": 20,
+ "git": {
+  "lclstream": "52d94cf-dirty",
+  "lclstreamer": "1b1aa46-dirty",
+  "lclstreamer-pr51": "2f669a4",
+  "lclstream_api": "f5b508e",
+  "fastcache": "d105d40",
+  "developerdocs": "4a7adc6-dirty"
+ },
+ "images": {
+  "localhost/lclstream-fastcache:dev": "900353b4c2cc5c4e3e81a0fc497697edb35f70c80dad258312b021a946bbf8c7",
+  "localhost/lclstream-pr51:latest": "dce3f8b302fb4bfed3d4432f10cd41dc7a266281bec7d5706b09f7f0d77f7b83"
+ },
+ "size": "1048576",
+ "count": "500",
+ "cache_config": "cache.json"
+}

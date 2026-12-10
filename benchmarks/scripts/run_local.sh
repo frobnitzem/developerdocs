@@ -3,6 +3,8 @@
 # Work in progress: T0 works; T3 needs the hand-started stack; T1/T2/T5/T6 not yet.
 
 CASE_TIMEOUT=${CASE_TIMEOUT:-120}
+# T0 runs last well under a second: record per millisecond, not per 100 ms.
+export LCLSTREAM_TIMING_WINDOW=${LCLSTREAM_TIMING_WINDOW:-0.001}
 CACHE_ID=12345
 CACHE_IN=40000
 CACHE_OUT=40001
@@ -34,8 +36,7 @@ JSON
     # Don't probe the port: fastcache counts a bare TCP connect as a producer
     # that came and went, and shuts down (expected_producers).
     wait_log "$RUN_DIR/cache.log" "Starting Lockfree forward. Receiver" 30
-    timeout "$CASE_TIMEOUT" "$LCLSTREAM" pull -q -d "tcp://127.0.0.1:$CACHE_OUT" --timing "$T" \
-        >/dev/null 2>"$RUN_DIR/pull.log" & local P=$!
+    local P; start_consumer "tcp://127.0.0.1:$CACHE_OUT" "$T" "$RUN_DIR/pull.log"
     sleep 1
     local files=(); local i; for ((i=0; i<count; i++)); do files+=("$RUN_DIR/msg"); done
     timeout "$CASE_TIMEOUT" "$LCLSTREAM" push -n 1 --addr "tcp://127.0.0.1:$CACHE_IN" --timing "$T" \
@@ -72,11 +73,12 @@ run_test() {
     need podman; need python3
     [ -x "$LCLSTREAM" ] || die "lclstream not found at $LCLSTREAM (set LCLSTREAM)"
     case "$test" in
-        T0)  # sizes from the plan; --count N messages per size
-            local count=${COUNT:-50} s
+        T0)  # SIZES: message sizes; COUNT_<size> or COUNT overrides the per-size default
+            local s c
             for s in ${SIZES:-8192 1048576 67117364}; do
-                # keep the largest case modest
-                t0_case "$s" "$([ "$s" -gt 10000000 ] && echo $((count/5)) || echo "$count")"
+                case "$s" in 8192) c=5000;; 1048576) c=500;; *) c=10;; esac
+                local v="COUNT_$s"; c=${!v:-${COUNT:-$c}}
+                t0_case "$s" "$c"
             done;;
         T3)
             check_stack

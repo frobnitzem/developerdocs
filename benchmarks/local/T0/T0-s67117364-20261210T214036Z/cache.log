@@ -1,0 +1,16 @@
+
+Using config file: /config.json
+Using 2 zmq io threads.
+Trying to use 0 helper_threads.
+IN URL: tcp://127.0.0.1:40000 OUT URL: tcp://127.0.0.1:40001
+Type: 4.
+Verbose: 0.
+Metrics interval: 1.
+Cache ID: 12345.
+Starting Lockfree forward. Sender TID: 126024489260736
+Starting Lockfree forward. Receiver TID: 126024497653440
+Producer connected (1 active, 1 seen).
+Producer disconnected (0 active, 1 seen).
+Closing thread: 126024497653440
+Closing thread: 126024489260736
+Shutting down all threads. 

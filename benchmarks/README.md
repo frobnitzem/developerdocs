@@ -271,9 +271,24 @@ it.
 ## Running (work in progress)
 
 ```
-scripts/run.sh local T0            # SIZES="8192 1048576 67117364" COUNT=50
+scripts/run.sh local T0            # SIZES="8192 1048576 67117364"; counts 5000, 500, 10 (override COUNT_<size>=N)
 scripts/run.sh local T3            # checks the hand-started stack, then stops: not implemented
 ```
+
+`--remote NAME` runs the consumer on a remote-cmd system (see `start_consumer`
+in `lib.sh`): `REMOTE_CONSUMER` is the command (`%URL%`, `%TIMING%` placeholders;
+default `lclstream pull`, or e.g. `.../lcls/run_dials.sh %URL%`), `CONSUMER_URL`
+and `CONSUMER_TIMING` give the cache and collector addresses as seen from there.
+The remote host's clock offset is measured by `remote_clock_offsets` (lib.sh):
+`clockskew.py` is sent inline through `remote shell` and measures against
+`REMOTE_CLOCK_SERVER` (default `$COLLECTOR_HOST:$COLLECTOR_PORT`, as seen from the
+remote; set `COLLECTOR_HOST` to sdfdtn002 for real runs). Tested on dtn against a
+loopback clock server only. `--remote dtn|lux` defaults the consumer to
+`/lustre/orion/csc741/proj-shared/rogersdd/lcls/lcls/run_consumer.sh %URL%`.
+
+`lclstream push|pull --timing` write one record per `LCLSTREAM_TIMING_WINDOW`
+seconds (default 0.1; the T0 driver uses 0.001, since a case lasts under a
+second). Remote consumers do not receive the variable.
 
 `run.sh` sources `lib.sh` plus `run_local.sh` (laptop) or `run_s3df.sh` (phase
 2, not written). `--remote NAME` is accepted by the grammar but not wired in.
