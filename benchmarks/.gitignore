@@ -1,0 +1,4 @@
+# site-specific remote-cmd systems (accounts, paths); copy remotes.example.yaml
+remotes.yaml
+__pycache__/
+HANDOFF.md

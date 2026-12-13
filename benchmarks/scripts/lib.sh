@@ -77,22 +77,22 @@ stop_collector() { [ -n "${COLLECTOR_PID:-}" ] && kill "$COLLECTOR_PID" 2>/dev/n
 # clock_offsets WHEN NAME  : WHEN is "before" or "after"
 clock_offsets() {
     if [ -n "${REMOTE:-}" ]; then remote_clock_offsets "$@"; return; fi
-    python3 "$SCRIPTS/clockskew.py" "127.0.0.1:$COLLECTOR_PORT" --name "$2" \
+    "$(dirname "$LCLSTREAM")/python" -m lclstream.clockskew "127.0.0.1:$COLLECTOR_PORT" --name "$2" \
         --out "$RUN_DIR/clock_$2.$1.json" >/dev/null
 }
 
 # remote_clock_offsets WHEN NAME : measure the REMOTE host's clock against the
-# collector.  clockskew.py is shipped inline (base64, no file left on the
-# remote) and run there through remote-cmd; the JSON line it prints is stored
-# as $RUN_DIR/clock_NAME.WHEN.json, same as the local case.  The server is
+# collector with `python -m lclstream.clockskew` from the remote's lclstream
+# (its --env default must provide it).  Keep the command short: remote-cmd
+# shows it in an approval dialog.  The JSON line it prints is stored as
+# $RUN_DIR/clock_NAME.WHEN.json, same as the local case.  The server is
 # REMOTE_CLOCK_SERVER (HOST:PORT as seen from the remote; default
 # $COLLECTOR_HOST:$COLLECTOR_PORT).
 remote_clock_offsets() {
     [ -x "$REMOTE_BIN" ] || die "remote client not found at $REMOTE_BIN (set REMOTE_BIN)"
-    local srv=${REMOTE_CLOCK_SERVER:-${COLLECTOR_HOST:-127.0.0.1}:$COLLECTOR_PORT} b64 out
-    b64=$(base64 -w0 "$SCRIPTS/clockskew.py")
+    local srv=${REMOTE_CLOCK_SERVER:-${COLLECTOR_HOST:-127.0.0.1}:$COLLECTOR_PORT} out
     out=$(timeout "${CLOCK_TIMEOUT:-120}" "$REMOTE_BIN" shell "$REMOTE" --env default \
-        "python3 -c 'import base64;exec(base64.b64decode(\"$b64\"))' $srv --name $2" \
+        "python -m lclstream.clockskew $srv --name $2" \
         2>/dev/null | grep '^{' | tail -n1) || true
     case "$out" in
         '{'*'"offset"'*) printf '%s\n' "$out" >"$RUN_DIR/clock_$2.$1.json";;

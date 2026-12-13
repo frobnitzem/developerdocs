@@ -19,7 +19,7 @@ All streams in the paper are replayed data, so the producer's send times are
 the only producer-side timing that matters. fastcache's own record covers
 them. Producer instrumentation is a convenience and a cross-check.
 
-Status: in progress. Exist and tested on the laptop: `scripts/collector.py`, `scripts/clockskew.py`, `scripts/sink.py`, `scripts/gather_fastcache.py`, and `--timing` in lclstream (`lclstream pull|push|get`) and lclstreamer (branch `feat/timing`). `scripts/analyze.py` (figure 1 and the summary table, T0 only so far) and the T0 driver. Not yet: the dials_streaming hook, `gather_timeline.py`, the T1-T6 drivers, figures 3-5.
+Status: in progress. Exist and tested on the laptop: `scripts/collector.py`, `python -m lclstream.clockskew`, `scripts/sink.py`, `scripts/gather_fastcache.py`, and `--timing` in lclstream (`lclstream pull|push|get`) and lclstreamer (branch `feat/timing`). `scripts/analyze.py` (figure 1 and the summary table, T0 only so far) and the T0 driver. Not yet: the dials_streaming hook, `gather_timeline.py`, the T1-T6 drivers, figures 3-5.
 
 ## Layout
 
@@ -31,7 +31,7 @@ benchmarks/
     run.sh             front end: run.sh <local|slac> [--remote lux|perlmutter] T3
     run_local.sh       laptop driver: podman kube + local processes
     run_s3df.sh        s3df driver: psik/sbatch on s3df, collector on sdfdtn002
-    clockskew.py       ping-pong offset measurement (client and responder)
+    (clock offsets: `python -m lclstream.clockskew`, in the lclstream package)
     collector.py       runs on sdfdtn002 (or the laptop): receives timing lines
     gather_fastcache.py   fastcache ipc metrics -> raw jsonl
     gather_producer.py    lclstreamer timing lines -> raw jsonl
@@ -67,11 +67,11 @@ Every raw record is a JSON line:
 Everything is placed on sdfdtn002's clock, the reference, because every
 party can reach it.
 
-`clockskew.py` has two modes:
+Clock measurement has two sides:
 
 - `serve`: runs inside `collector.py`; replies to each request with its
   own `time.time()`.
-- `measure HOST:PORT --n 200`: for each sample takes `t0`, sends a request,
+- `python -m lclstream.clockskew HOST:PORT --name N --n 200`: for each sample takes `t0`, sends a request,
   receives the server time `s`, takes `t1`. `offset = s - (t0 + t1)/2` and
   the error bound is `(t1 - t0)/2`. Keep the sample with the **smallest
   RTT**. Write `{"host", "offset", "bound", "rtt_min", "n"}` to
@@ -201,7 +201,7 @@ remote-cmd runner and `remotes.yaml`.
      `lscpu` and `uname` lines of each host.
 2. **Start the collector** on the reference host (laptop for `local`,
    sdfdtn002 for `slac`). Confirm each party can reach it.
-3. **Clock offsets, before.** Run `clockskew.py measure` from every host
+3. **Clock offsets, before.** Run `python -m lclstream.clockskew HOST:PORT` from every host
    that will emit records (laptop, lux, ...) against the collector.
 4. **Bring up the services** (`local`): `developerdocs/k8s/bootstrap.sh`
    (podman kube pod: oauth2, API), then start the cache through the API.
@@ -257,7 +257,7 @@ it.
 
 ## Order of work
 
-1. `collector.py` and `clockskew.py`, tested on the laptop alone.
+1. `collector.py` and `lclstream.clockskew`, tested on the laptop alone.
 2. lclstreamer timing hook; run T1/T2 locally against `lclstream pull`.
 3. fastcache gatherer; run T0 locally (confirm `rc_count` units).
 4. `analyze.py` figure 1 on T0/T1 data.
@@ -280,7 +280,7 @@ in `lib.sh`): `REMOTE_CONSUMER` is the command (`%URL%`, `%TIMING%` placeholders
 default `lclstream pull`, or e.g. `.../lcls/run_dials.sh %URL%`), `CONSUMER_URL`
 and `CONSUMER_TIMING` give the cache and collector addresses as seen from there.
 The remote host's clock offset is measured by `remote_clock_offsets` (lib.sh):
-`clockskew.py` is sent inline through `remote shell` and measures against
+`python -m lclstream.clockskew` runs on the remote (its venv needs a recent lclstream) and measures against
 `REMOTE_CLOCK_SERVER` (default `$COLLECTOR_HOST:$COLLECTOR_PORT`, as seen from the
 remote; set `COLLECTOR_HOST` to sdfdtn002 for real runs). Tested on dtn against a
 loopback clock server only. `--remote dtn|lux` defaults the consumer to
@@ -406,7 +406,7 @@ marker where it is: the receiver is robust to this out-of-order arrival.
 ## Loose ends still open
 
 - Whether the collector port is reachable from perlmutter and dtn
-  (OLCF) as well as from s3df; check with `clockskew.py` from each.
+  (OLCF) as well as from s3df; check with `python -m lclstream.clockskew` from each.
 - The T6 consumer's source: the fixed mfx101592326 run replayed
   through lclstreamer (`stream_api = lcls`). The cxidb-229 emulator
   (`stream_api = nxmx`) stays a local-only check.

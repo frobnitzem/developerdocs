@@ -1,0 +1,49 @@
+# Copy to remotes.yaml (git-ignored) and fill in the site specifics.
+# remote-cmd systems for the benchmark consumers.
+# Format: (see scripts/remote_run.py)
+#   scripts/remote_run.py --config remotes.yaml dtn
+#   remote dtn --env default CMD
+# `user` also names the socket directory /tmp/remote-cmd-<user> on the system.
+systems:
+  dtn:
+    host: dtn                  # ssh target (~/.ssh/config: dtn.olcf.ornl.gov)
+    user: YOUR_USER
+    server: /PATH/TO/exosuit/src/remote-cmd/.venv/bin/remote_server
+    envs:
+      default:
+        cwd: /PATH/TO/WORKDIR
+        setup:
+          - source /PATH/TO/venv/bin/activate
+
+  lux:                         # same file layout as dtn; --compute starts an salloc
+    host: lux
+    user: YOUR_USER
+    server: /PATH/TO/exosuit/src/remote-cmd/.venv/bin/remote_server
+    envs:
+      default:
+        cwd: /PATH/TO/WORKDIR
+        setup: []
+    compute:
+      account: YOUR_ACCOUNT
+      time: "30"
+      qos: debug
+      nodes: 1
+      job_name: interactive
+      envs: {}
+
+  perlmutter:                  # compute: salloc -C cpu -c 256 (no qos)
+    host: perl
+    user: YOUR_USER
+    server: /PATH/TO/venv/bin/remote_server
+    envs:
+      default:
+        cwd: /PATH/TO/WORKDIR
+        setup: []
+    compute:                   # salloc -N 1 -c 256 -C cpu -t 30 -A m5219
+      account: m5219
+      time: "30"
+      nodes: 1
+      constraint: cpu
+      cpus_per_task: 256
+      job_name: interactive
+      envs: {}

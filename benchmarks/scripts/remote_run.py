@@ -89,7 +89,15 @@ def remote_script(cfg: dict, compute: bool, job: str = "") -> str:
     c = cfg["compute"]
     name = c.get("job_name", "remote-cmd")
     salloc = (f"salloc -J {name} -N{c.get('nodes', 1)} -A{c['account']} "
-              f"-t{c['time']} -q{c['qos']} sleep infinity")
+              f"-t{c['time']}")
+    # optional: qos (OLCF), constraint and cpus_per_task (NERSC)
+    if "qos" in c:
+        salloc += f" -q{c['qos']}"
+    if "constraint" in c:
+        salloc += f" -C {c['constraint']}"
+    if "cpus_per_task" in c:
+        salloc += f" -c {c['cpus_per_task']}"
+    salloc += " sleep infinity"
     return s + COMPUTE_BODY.format(job=shlex.quote(job), name=name,
                                    salloc=shlex.quote(salloc), d=d, server=server)
 
