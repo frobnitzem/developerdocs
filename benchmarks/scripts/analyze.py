@@ -13,7 +13,7 @@ Stages and what each raw file gives:
 
 Event time: the record's "ts" (the cache's own clock) for fastcache, which is
 1 ms resolution; "ts" for wrapper stages.  Everything is shifted by the
-host's mean measured clock offset (before/after); the reported bound is the
+host's measured clock offset (per host, before/after mean); the reported bound is the
 larger of the ping bound and half the before/after drift.
 """
 import csv
@@ -31,22 +31,29 @@ STYLE = {"producer": ("#4c78a8", "--"), "fastcache.in": ("#f58518", "-"),
          "fastcache.out": ("#54a24b", "-"), "consumer": ("#b279a2", "--")}
 
 
-def load_offset(run_dir):
-    """(offset seconds, bound seconds) of the local clock vs the reference."""
-    fs = sorted(glob.glob(os.path.join(run_dir, "clock_*.json")))
-    cs = [json.load(open(f)) for f in fs]
-    if not cs:
-        return 0.0, float("nan")
-    offs = [c["offset"] for c in cs]
-    bound = max(c["bound"] for c in cs)
-    drift = (max(offs) - min(offs)) / 2
-    return sum(offs) / len(offs), max(bound, drift)
+def load_offsets(run_dir):
+    """{host: (offset s, bound s)} of each host's clock vs the reference, from
+    clock_*.json (before/after pair per host: mean offset, bound = larger of the
+    ping bound and half the drift)."""
+    by_host = {}
+    for f in sorted(glob.glob(os.path.join(run_dir, "clock_*.json"))):
+        c = json.load(open(f))
+        by_host.setdefault(c["host"], []).append(c)
+    out = {}
+    for h, cs in by_host.items():
+        offs = [c["offset"] for c in cs]
+        out[h] = (sum(offs) / len(offs),
+                  max(max(c["bound"] for c in cs), (max(offs) - min(offs)) / 2))
+    return out
 
 
-def load_stage(run_dir, stage, off):
-    """Return [(time, bytes, n, t_start_or_None)] sorted by time."""
+def load_stage(run_dir, stage, offsets):
+    """Return [(time, bytes, n, t_start_or_None, lag)] sorted by time; each raw
+    file (raw/STAGE.HOST.jsonl) is shifted by its host's offset (0 if none)."""
     out = []
     for f in glob.glob(os.path.join(run_dir, "raw", stage + ".*.jsonl")):
+        host = os.path.basename(f)[len(stage) + 1:-len(".jsonl")]
+        off = offsets.get(host, (0.0, float("nan")))[0]
         for line in open(f):
             r = json.loads(line)
             if r.get("ev") not in ("rx", "tx"):
@@ -73,8 +80,9 @@ def curve(recs):
 
 def analyze(run_dir):
     meta = json.load(open(os.path.join(run_dir, "meta.json")))
-    off, bound = load_offset(run_dir)
-    data = {s: load_stage(run_dir, s, off) for s in STAGES}
+    offsets = load_offsets(run_dir)
+    bound = max((b for _, b in offsets.values()), default=float("nan"))
+    data = {s: load_stage(run_dir, s, offsets) for s in STAGES}
     data = {s: r for s, r in data.items() if r}
     t_ref = min(min(r[0][3] or r[0][0] for r in [rs]) for rs in data.values())
     os.makedirs(os.path.join(run_dir, "figures"), exist_ok=True)

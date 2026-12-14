@@ -186,6 +186,9 @@ Run each test at least five times. Every run records its own offsets, so
 repeats are independent. Vary one thing at a time: message size,
 serializer, consumer site.
 
+The step-by-step flow of the `slac` runs (T0 WAN, T1/T2, T4) as implemented is in
+[RUNNING.md](RUNNING.md).
+
 ## Plan for one experiment (example: `laptop`, T3)
 
 `scripts/run.sh local T3` does the following. `--remote lux` or

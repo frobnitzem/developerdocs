@@ -40,7 +40,12 @@ s3df_clocks() {  # before|after
 
 # Point OUT/current at this run so jobs started by the API (whose scripts
 # are static) report to tcp://HOST:PORT/current.
-link_current() { ln -sfn "$RUN_ID" "$BENCH/$RUN_SITE/$RUN_TEST/current"; }
+# $BENCH/current is the same directory by absolute path, for job scripts that
+# write files into the run (producer-node clock offsets).
+link_current() {
+    ln -sfn "$RUN_ID" "$BENCH/$RUN_SITE/$RUN_TEST/current"
+    ln -sfn "$RUN_DIR" "$BENCH/current"
+}
 
 # Native-run meta: no podman images.
 s3df_meta() { write_meta "$@" "fastcache_bin=$FASTCACHE_BIN" \
