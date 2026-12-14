@@ -30,6 +30,5 @@ case "$REMOTE" in
     dtn|lux) : "${REMOTE_CONSUMER:=/lustre/orion/csc741/proj-shared/rogersdd/lcls/lcls/run_consumer.sh %URL%}"
              export REMOTE_CONSUMER;;
 esac
-[ -z "$REMOTE" ] || echo "note: remote consumer on $REMOTE; its clock offset is not measured yet" >&2
 trap 'stop_collector' EXIT
 run_test "$TEST"

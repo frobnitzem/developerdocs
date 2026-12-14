@@ -72,7 +72,12 @@ start_collector() {  # collects into $RUN_DIR/.. so run id selects subdir
     COLLECTOR_PID=$!
     wait_port collector 127.0.0.1 "$COLLECTOR_PORT" 10
 }
-stop_collector() { [ -n "${COLLECTOR_PID:-}" ] && kill "$COLLECTOR_PID" 2>/dev/null; COLLECTOR_PID=; }
+stop_collector() {
+    [ -n "${COLLECTOR_PID:-}" ] || return 0
+    kill "$COLLECTOR_PID" 2>/dev/null
+    { wait "$COLLECTOR_PID"; } 2>/dev/null   # reaping here suppresses bash's "Terminated"
+    COLLECTOR_PID=
+}
 
 # clock_offsets WHEN NAME  : WHEN is "before" or "after"; NAME labels the file; the record carries the real hostname (analyze.py matches it to raw/STAGE.HOST.jsonl)
 clock_offsets() {
@@ -93,10 +98,11 @@ remote_clock_offsets() {
     local srv=${REMOTE_CLOCK_SERVER:-${COLLECTOR_HOST:-127.0.0.1}:$COLLECTOR_PORT} out
     out=$(timeout "${CLOCK_TIMEOUT:-120}" "$REMOTE_BIN" shell "$REMOTE" --env default \
         "python -m lclstream.clockskew $srv --name \$(hostname)" \
-        2>/dev/null | grep '^{' | tail -n1) || true
+        2>"$RUN_DIR/clock_$2.$1.err" | grep '^{' | tail -n1) || true
     case "$out" in
         '{'*'"offset"'*) printf '%s\n' "$out" >"$RUN_DIR/clock_$2.$1.json";;
-        *) note "WARNING: remote clock measurement ($1) on $REMOTE failed";;
+        *) note "WARNING: remote clock measurement ($1) on $REMOTE failed; see $RUN_DIR/clock_$2.$1.err"
+           note "  (the remote needs lclstream with clockskew and a route to $srv)";;
     esac
 }
 
