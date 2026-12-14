@@ -76,17 +76,17 @@ t0_wan_case() {  # SIZE COUNT
     for port in $CACHE_IN $CACHE_OUT; do
         ! (echo > "/dev/tcp/127.0.0.1/$port") 2>/dev/null || die "port $port is in use (stale cache or consumer?)"
     done
-    new_run "$(s3df_site)" T0 "s$size"
+    new_run "$(s3df_site)" T0 "s$size${LABEL:+-$LABEL}"
     start_collector
     T="tcp://127.0.0.1:$COLLECTOR_PORT/$RUN_ID"
     head -c "$size" /dev/urandom > "$RUN_DIR/msg"
     cat > "$RUN_DIR/cache.json" <<JSON
 { "inurl": "tcp://127.0.0.1:$CACHE_IN", "outurl": "tcp://$PUBLIC_IP:$CACHE_OUT",
   "type": "LockFreePush", "helper_threads": 0, "io_threads": 2, "hwm": 10,
-  "verbose": false, "metrics": true, "metrics_interval": 1,
+  "verbose": false, "metrics": true, "metrics_interval": ${METRICS_INTERVAL:-1},
   "cache_id": $CACHE_ID, "expected_producers": 1 }
 JSON
-    s3df_meta "size=$size" "count=$count" "cache_config=cache.json" "consumer=${REMOTE:-local}"
+    s3df_meta "size=$size" "count=$count" "cache_config=cache.json" "consumer=${REMOTE:-local}" "label=${LABEL:-}" "metrics_interval=${METRICS_INTERVAL:-1}"
     s3df_clocks before
     "$PYTHON" "$SCRIPTS/gather_fastcache.py" --cache-id $CACHE_ID --timing "$T" --idle 5 & G=$!
     sleep 1; kill -0 "$G" 2>/dev/null || die "gather_fastcache.py exited at start (is pyzmq in $PYTHON?)"
@@ -100,7 +100,10 @@ JSON
     start_consumer "tcp://$PUBLIC_IP:$CACHE_OUT" "$T" "$RUN_DIR/pull.log"
     REMOTE_CONSUMER=$old_rc
     track "$P"
-    sleep "${CONSUMER_SETTLE:-10}"   # remote start-up (login, venv) before the producer runs
+    # The remote command starts after a human approves it: wait for the
+    # consumer's `start` record rather than a fixed time.
+    wait_log_glob "$RUN_DIR/raw/consumer.*.jsonl" '"ev": "start"' "${CONSUMER_WAIT:-300}"
+    sleep "${CONSUMER_SETTLE:-2}"    # let its dial complete
     grep -q "Producer connected" "$RUN_DIR/cache.log" && die "a producer connected before ours: stale process on $CACHE_IN (see cache.log)"
     local files=() i; for ((i=0; i<count; i++)); do files+=("$RUN_DIR/msg"); done
     timeout "$CASE_TIMEOUT" "$LCLSTREAM" push -n 1 --addr "tcp://127.0.0.1:$CACHE_IN" --timing "$T" \

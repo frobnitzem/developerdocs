@@ -31,6 +31,14 @@ wait_log() {  # file pattern [timeout_s]: wait for a line in a log file
     done
 }
 
+wait_log_glob() {  # glob pattern [timeout_s]
+    local i=0
+    until grep -qs -- "$2" $1 2>/dev/null; do
+        sleep 1; i=$((i+1))
+        [ $i -lt "${3:-60}" ] || die "no '$2' in $1 after ${3:-60}s"
+    done
+}
+
 # new_run SITE TEST [LABEL]  -> sets RUN_ID, RUN_DIR; creates raw/
 new_run() {
     local label="${3:+-$3}"
