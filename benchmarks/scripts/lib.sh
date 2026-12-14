@@ -93,7 +93,7 @@ cleanup_children() {
 stop_collector() {
     [ -n "${COLLECTOR_PID:-}" ] || return 0
     kill "$COLLECTOR_PID" 2>/dev/null
-    { wait "$COLLECTOR_PID"; } 2>/dev/null   # reaping here suppresses bash's "Terminated"
+    { wait "$COLLECTOR_PID" || true; } 2>/dev/null   # reaping here suppresses bash's "Terminated"
     COLLECTOR_PID=
 }
 
