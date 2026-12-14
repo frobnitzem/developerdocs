@@ -20,6 +20,8 @@ PUBLIC_IP=${PUBLIC_IP:-134.79.23.42}
 COLLECTOR_HOST=${COLLECTOR_HOST:-$PUBLIC_IP}
 FASTCACHE_BIN=${FASTCACHE_BIN:-$SRC/fastcache/lclstream-fastcache}
 LCLSTREAM=${LCLSTREAM:-$SRC/lclstream/.venv/bin/lclstream}
+# gather_fastcache.py needs pyzmq: use lclstream's venv python, not system python3.
+PYTHON=${PYTHON:-$(dirname "$LCLSTREAM")/python}
 LCLSTREAMER=${LCLSTREAMER:-$SRC/lclstreamer/.pixi/envs/psana2/bin/lclstreamer}
 CASE_TIMEOUT=${CASE_TIMEOUT:-300}
 CACHE_ID=${CACHE_ID:-12345}
@@ -82,7 +84,8 @@ t0_wan_case() {  # SIZE COUNT
 JSON
     s3df_meta "size=$size" "count=$count" "cache_config=cache.json" "consumer=${REMOTE:-local}"
     s3df_clocks before
-    python3 "$SCRIPTS/gather_fastcache.py" --cache-id $CACHE_ID --timing "$T" --idle 5 & G=$!
+    "$PYTHON" "$SCRIPTS/gather_fastcache.py" --cache-id $CACHE_ID --timing "$T" --idle 5 & G=$!
+    sleep 1; kill -0 "$G" 2>/dev/null || die "gather_fastcache.py exited at start (is pyzmq in $PYTHON?)"
     "$FASTCACHE_BIN" "$RUN_DIR/cache.json" >"$RUN_DIR/cache.log" 2>&1 & cache=$!
     wait_log "$RUN_DIR/cache.log" "Starting Lockfree forward. Receiver" 30
     # The consumer dials the cache's public address and reports to the collector.
@@ -189,7 +192,7 @@ run_test() {
     [ -x "$LCLSTREAM" ] || die "lclstream not found at $LCLSTREAM (set LCLSTREAM)"
     local s c v
     case "$test" in
-        T0)  [ -n "${REMOTE:-}" ] || die "T0 on s3df needs --remote"
+        T0)  [ -n "${REMOTE:-}" ] || note "T0 without --remote: consumer on this host (host-only baseline, via PUBLIC_IP)"
              for s in ${SIZES:-8192 1048576 67117364}; do
                  case "$s" in 8192) c=5000;; 1048576) c=500;; *) c=10;; esac
                  v="COUNT_$s"; t0_wan_case "$s" "${!v:-${COUNT:-$c}}"
