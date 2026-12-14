@@ -72,6 +72,10 @@ PY
 # ---- T0 over the WAN -------------------------------------------------------
 t0_wan_case() {  # SIZE COUNT
     local size=$1 count=$2 cache G P T
+    # A leftover process on our ports would be mistaken for the producer.
+    for port in $CACHE_IN $CACHE_OUT; do
+        ! (echo > "/dev/tcp/127.0.0.1/$port") 2>/dev/null || die "port $port is in use (stale cache or consumer?)"
+    done
     new_run "$(s3df_site)" T0 "s$size"
     start_collector
     T="tcp://127.0.0.1:$COLLECTOR_PORT/$RUN_ID"
@@ -87,6 +91,7 @@ JSON
     "$PYTHON" "$SCRIPTS/gather_fastcache.py" --cache-id $CACHE_ID --timing "$T" --idle 5 & G=$!
     sleep 1; kill -0 "$G" 2>/dev/null || die "gather_fastcache.py exited at start (is pyzmq in $PYTHON?)"
     "$FASTCACHE_BIN" "$RUN_DIR/cache.json" >"$RUN_DIR/cache.log" 2>&1 & cache=$!
+    track "$G" "$cache"
     wait_log "$RUN_DIR/cache.log" "Starting Lockfree forward. Receiver" 30
     # The consumer dials the cache's public address and reports to the collector.
     local old_rc=${REMOTE_CONSUMER:-}
@@ -94,7 +99,9 @@ JSON
     CONSUMER_URL="tcp://$PUBLIC_IP:$CACHE_OUT" CONSUMER_TIMING="tcp://$COLLECTOR_HOST:$COLLECTOR_PORT/$RUN_ID"
     start_consumer "tcp://$PUBLIC_IP:$CACHE_OUT" "$T" "$RUN_DIR/pull.log"
     REMOTE_CONSUMER=$old_rc
+    track "$P"
     sleep "${CONSUMER_SETTLE:-10}"   # remote start-up (login, venv) before the producer runs
+    grep -q "Producer connected" "$RUN_DIR/cache.log" && die "a producer connected before ours: stale process on $CACHE_IN (see cache.log)"
     local files=() i; for ((i=0; i<count; i++)); do files+=("$RUN_DIR/msg"); done
     timeout "$CASE_TIMEOUT" "$LCLSTREAM" push -n 1 --addr "tcp://127.0.0.1:$CACHE_IN" --timing "$T" \
         "${files[@]}" 2>"$RUN_DIR/push.log" || note "push failed (see push.log)"

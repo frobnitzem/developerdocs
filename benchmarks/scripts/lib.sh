@@ -72,6 +72,16 @@ start_collector() {  # collects into $RUN_DIR/.. so run id selects subdir
     COLLECTOR_PID=$!
     wait_port collector 127.0.0.1 "$COLLECTOR_PORT" 10
 }
+# Children of the current case (cache, gatherer, consumer): killed on exit or
+# Ctrl-C so an aborted run cannot leave a process that talks to the next run's
+# cache (a stray producer makes the cache count its expected producer and quit).
+TRACKED=()
+track() { TRACKED+=("$@"); }
+cleanup_children() {
+    local p
+    for p in "${TRACKED[@]:-}"; do [ -n "$p" ] && kill "$p" 2>/dev/null; done
+    TRACKED=()
+}
 stop_collector() {
     [ -n "${COLLECTOR_PID:-}" ] || return 0
     kill "$COLLECTOR_PID" 2>/dev/null
@@ -101,8 +111,9 @@ remote_clock_offsets() {
         2>"$RUN_DIR/clock_$2.$1.err" | grep '^{' | tail -n1) || true
     case "$out" in
         '{'*'"offset"'*) printf '%s\n' "$out" >"$RUN_DIR/clock_$2.$1.json";;
-        *) note "WARNING: remote clock measurement ($1) on $REMOTE failed; see $RUN_DIR/clock_$2.$1.err"
-           note "  (the remote needs lclstream with clockskew and a route to $srv)";;
+        *) note "remote clock measurement ($1) on $REMOTE failed; see $RUN_DIR/clock_$2.$1.err"
+           note "  (the remote needs lclstream with clockskew and a route to $srv; is the session or allocation still up?)"
+           [ -n "${ALLOW_NO_CLOCK:-}" ] || die "no clock offset for $REMOTE (ALLOW_NO_CLOCK=1 to run without)";;
     esac
 }
 

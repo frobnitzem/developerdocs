@@ -30,5 +30,6 @@ case "$REMOTE" in
     dtn|lux) : "${REMOTE_CONSUMER:=/lustre/orion/csc741/proj-shared/rogersdd/lcls/lcls/run_consumer.sh %URL%}"
              export REMOTE_CONSUMER;;
 esac
-trap 'stop_collector' EXIT
+trap 'cleanup_children; stop_collector' EXIT
+trap 'exit 130' INT TERM
 run_test "$TEST"
