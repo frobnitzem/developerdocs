@@ -64,6 +64,13 @@ Prints a container ID. psik_api is listening on `:4433` over mTLS.
 ```
 
 Prints a container ID. lclstream-api is listening on `:8000` over TLS (no client cert enforced — JWT auth is handled by the proxy in front of it).
+`api.sh` mounts `lclstream_api.yaml` from this directory over the image's
+`/etc/lclstream_api.yaml`: its `auth:` chain (`forwarded_jwt`, then `mtls`) is what lets the
+API accept the proxy's JWT and the producer's client-certificate callbacks.
+The image's own config uses `auth: mtls` alone, which rejects the proxy.
+
+`test_e2e.sh` installs `certified` and `lclstream` into `./venv` if needed;
+set `LCLSTREAM_PKG` to a local checkout of lclstream to avoid fetching it from GitHub.
 
 **Successful completion:** `curl -sk https://localhost:8000/v1/transfers` returns JSON, not a connection error.
 
