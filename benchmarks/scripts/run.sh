@@ -3,7 +3,7 @@
 #
 #   run.sh <local|slac> [--remote NAME] TEST
 #
-# TEST is T0..T6 (see benchmarks/README.md).  --remote names a system in
+# TEST is T0..T7 (see benchmarks/README.md).  --remote names a system in
 # remotes.yaml for the consumer (remote-cmd); see start_consumer in lib.sh for
 # REMOTE_CONSUMER (default on dtn and lux: .../lcls/lcls/run_consumer.sh %URL%), CONSUMER_URL and CONSUMER_TIMING.  The API and
 # producer containers are started by hand; this script only checks them.

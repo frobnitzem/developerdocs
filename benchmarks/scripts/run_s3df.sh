@@ -51,7 +51,10 @@ link_current() {
 
 # Native-run meta: no podman images.
 s3df_meta() { write_meta "$@" "fastcache_bin=$FASTCACHE_BIN" \
-    "fastcache_git=$(git -C "$SRC/fastcache" describe --always --dirty 2>/dev/null)"; }
+    "fastcache_git=$(git -C "$SRC/fastcache" describe --always --dirty 2>/dev/null)" \
+    "tcp_wmem=$(sysctl -n net.ipv4.tcp_wmem 2>/dev/null | tr '\t' ' ')" \
+    "tcp_rmem=$(sysctl -n net.ipv4.tcp_rmem 2>/dev/null | tr '\t' ' ')" \
+    "tcp_cc=$(sysctl -n net.ipv4.tcp_congestion_control 2>/dev/null)"; }
 
 # Bytes at every stage must agree (reports, doesn't die: T1/T2 compare
 # serialized sizes, which are not known in advance).
@@ -175,7 +178,7 @@ start_consumer_listen() {  # URL TIMING LOG ; sets LISTEN_PID
 t4_case() {
     [ -n "${REMOTE:-}" ] || die "T4 needs --remote (the consumer system)"
     check_stack
-    new_run "$REMOTE" T4 "${LABEL:-}"
+    new_run "$REMOTE" "${TEST_ID:-T4}" "${LABEL:-}"
     start_collector
     link_current
     s3df_meta "consumer=$REMOTE" "api_yaml=$(sha1sum "$BENCH/lclstream_api.yaml" | cut -c1-12)"
@@ -184,7 +187,7 @@ t4_case() {
     # and ends when the stream does.  %URL% is the API's address as seen from there.
     local P
     CASE_TIMEOUT=${T4_TIMEOUT:-1800}
-    CONSUMER_URL=${CONSUMER_URL:-https://$PUBLIC_IP:8000}
+    CONSUMER_URL=${CONSUMER_URL:-https://sdfdtn002.slac.stanford.edu:4433}   # the cert is not valid for the IP
     CONSUMER_TIMING="tcp://$COLLECTOR_HOST:$COLLECTOR_PORT/current"
     start_consumer "$CONSUMER_URL" "$CONSUMER_TIMING" "$RUN_DIR/consumer.log"
     wait "$P" || note "consumer exited non-zero (see consumer.log)"
@@ -212,7 +215,7 @@ run_test() {
                  case "$s" in 8192) c=5000;; 1048576) c=500;; *) c=10;; esac
                  v="COUNT_$s"; t12_case "$test" "$s" "${!v:-${COUNT:-$c}}"
              done;;
-        T4)  t4_case;;
+        T4|T7) TEST_ID=$test t4_case;;
         T3|T5|T6) die "$test: use T4 (the API path; swap the producer in lclstream_api.yaml for T5/T6)";;
         *) die "unknown test $test";;
     esac

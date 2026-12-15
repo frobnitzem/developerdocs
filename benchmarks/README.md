@@ -181,6 +181,7 @@ duration.
 | T4 s3df only | real mfx101592326 producer | same as T3 | real-data rates |
 | T5 replay | saved messages through `lclstream push` | cache and consumer curves with no producer | producer-free ceiling (includes lclstream's own I/O) |
 | T6 | T3 with dials_streaming as the consumer | consumer rx curve and frame outcomes | end to end; "frames in, indexed, `n_indexed` range" |
+| T7 s3df only | API + 64-rank lclstreamer with a pre-generated array (`always_random: false`) -> cache -> N parallel `lclstream get --ndial N` | same as T4, versus N | transport ceiling with no generator or serializer cost |
 
 Run each test at least five times. Every run records its own offsets, so
 repeats are independent. Vary one thing at a time: message size,
