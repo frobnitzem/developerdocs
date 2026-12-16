@@ -63,9 +63,10 @@ if ! [ -x "$VIRTUAL_ENV/bin/python" ]; then
     echo "Creating virtual environment at $VIRTUAL_ENV."
     python3 -m venv "$VIRTUAL_ENV"
 fi
+export VIRTUAL_ENV
 export PATH="$VIRTUAL_ENV/bin:$PATH"
 
-CERTIFIED_CONFIG="${CERTIFIED_CONFIG:-$VIRTUAL_ENV/etc/certified}"
+export CERTIFIED_CONFIG="${CERTIFIED_CONFIG:-$VIRTUAL_ENV/etc/certified}"
 
 if ! [ -d "$CERTIFIED_CONFIG" ]; then
     if [ -x "$VIRTUAL_ENV/bin/uv" ]; then
@@ -75,13 +76,14 @@ if ! [ -d "$CERTIFIED_CONFIG" ]; then
         [ -x "$PIP" ] || fail "\$VIRTUAL_ENV does not contain uv or pip"
     fi
     echo "Initializing certified identity at $CERTIFIED_CONFIG"
-    $PIP install certified lclstream
+    # lclstream is not on PyPI; LCLSTREAM_PKG may point at a local checkout.
+    $PIP install certified "${LCLSTREAM_PKG:-lclstream @ git+https://github.com/lclstream/lclstream.git}"
     certified init --host localhost --host 127.0.0.1 'Test Developer'
 fi
 
 command -v curl      >/dev/null || fail "'curl' not found"
 command -v podman    >/dev/null || fail "'podman' not found"
-command -v lclstream >/dev/null || fail "'lclstream' not in PATH or venv; run: pip install lclstream"
+command -v lclstream >/dev/null || fail "'lclstream' not in PATH or venv; install it from github.com/lclstream/lclstream"
 
 # Helper: convert a YAML file to a JSON string (requires pyyaml, installed with lclstream)
 yaml_to_json() { python3 -c "import sys,yaml,json; print(json.dumps(yaml.safe_load(open(sys.argv[1]))))" "$1"; }
