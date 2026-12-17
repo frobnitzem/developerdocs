@@ -9,7 +9,7 @@ Operational notes for automated agents and developers running the containerized 
 | [github:lclstream/fastcache](https://github.com/lclstream/fastcache) | `FASTCACHE_SRC` | `lclstream-fastcache` (built by `integration/build.sh`) |
 | [github:lclstream/lclstreamer](https://github.com/lclstream/lclstreamer) + `frobnitzem/psik_api` | `LCLSTREAMER_SRC`, `PSIK_API_SRC` | `lclstream-producer` (built by `integration/build.sh`) |
 | [github:lclstream/lclstream](https://github.com/lclstream/lclstream) | `LCLSTREAM_SRC` | none: installed into the test venv by `integration/setup.sh` |
-| [github:lclstream/lclstream_api](https://github.com/lclstream/lclstream_api) (`container/Containerfile`) | not selectable yet | `lclstream-api`, **built by hand** (below) |
+| [github:lclstream/lclstream_api](https://github.com/lclstream/lclstream_api) | `LCLSTREAM_API_SRC` | `lclstream-api` (built by `integration/build.sh`) |
 | `docker.io/dexidp/dex` | pulled, not built | `v2.41.1` (pin this; `latest` has breaking config changes) |
 | `quay.io/oauth2-proxy/oauth2-proxy` | pulled, not built | `latest` (v7.x; check `--help` if flags change) |
 
@@ -55,19 +55,13 @@ cached by its text and would silently keep old code; do not add one.)
 otherwise resolved only when the source layer is rebuilt. Python dependencies are
 not locked; what was installed is recorded in `results/*/locks/`.
 
-### lclstream-api (by hand, for now)
+### lclstream-api
 
-```bash
-cd src/lclstream_api
-podman build --no-cache -f container/Containerfile -t lclstream-api:latest .
-```
-
-This one still needs `--no-cache` after source changes: its builder stage
-(`uv sync --locked --no-editable`) is cached by layer hash, and if only Python
-source files changed (not `pyproject.toml` or `uv.lock`) podman may reuse the
-builder layer without the new code. If a git-sourced dependency (`certified`,
-`psik`, ...) was updated upstream, regenerate the lock first with `uv lock`.
-`stack/up.sh` records the id of the image it used in `api-image.txt`.
+Built by `build.sh` from `integration/containers/Containerfile.api`, not from
+lclstream_api's own `container/Containerfile` (which uses `uv sync --locked` and
+depends on git URLs, including branches that no longer exist). Every `lclstream*`
+requirement of the API is installed from its own source context instead, so the
+API can be tested against another lclstream or lclstreamer.
 
 ## Stale containers
 
@@ -128,8 +122,7 @@ the running API will not pick up the change.
 
 ### Dependency pinning
 
-`lclstream_api` uses `uv.lock` with `--locked` sync. The producer and fastcache
-images in `integration/` do not: they resolve dependencies at build time and
-record the result (`locks/producer.requirements.txt`, with our own packages as
+The images in `integration/` do not use lock files (not even lclstream_api's `uv.lock`): they resolve dependencies at build time and
+record the result (`locks/producer.requirements.txt`, `locks/api.requirements.txt`, with our own packages as
 `name @ git+URL@commit`, and `locks/fastcache.packages`). To reproduce or deploy a
 tested build, install from that file.

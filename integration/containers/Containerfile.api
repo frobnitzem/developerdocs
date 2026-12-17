@@ -1,0 +1,39 @@
+# lclstream-api: the REST API.  Do not run podman directly; use ../build.sh, which
+# supplies the build contexts `lclstream`, `lclstreamer` and `lclstream_api`,
+# labels and tag.
+#
+# Python dependencies are resolved fresh (no uv.lock); build.sh records the result
+# as a requirements file.  lclstream_api's pyproject names lclstream (and, on some
+# branches, lclstreamer-models) as git URLs, which pip would fetch instead of using
+# our sources, and a named branch there may no longer exist.  So every lclstream*
+# requirement is dropped from the list and installed from its context, and the API
+# itself is installed without dependency resolution.
+# The venv lives at /app/.venv (stack/up.sh runs /app/.venv/bin/python).
+
+FROM docker.io/python:3.13-slim-trixie AS build
+# git: lclstream depends on stream.py by git URL.
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && rm -rf /var/lib/apt/lists/* \
+    && python -m venv /app/.venv
+ENV PATH=/app/.venv/bin:$PATH
+
+# Changing REFRESH (build.sh --refresh) re-resolves everything below from PyPI.
+ARG REFRESH=0
+COPY --from=lclstream . /src/lclstream
+RUN pip install /src/lclstream hdf5plugin
+
+COPY --from=lclstream_api . /src/lclstream_api
+COPY --from=lclstreamer . /src/lclstreamer
+RUN python -c "import tomllib; print(*[d for d in tomllib.load(open('/src/lclstream_api/pyproject.toml','rb'))['project']['dependencies'] if not d.startswith('lclstream')], sep='\n')" > /tmp/requirements.txt \
+    && pip install -r /tmp/requirements.txt \
+    && if grep -q lclstreamer-models /src/lclstream_api/pyproject.toml; then \
+         pip install /src/lclstreamer/libs/lclstreamer-models; fi \
+    && pip install --no-deps /src/lclstream_api
+
+FROM docker.io/python:3.13-slim-trixie
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+COPY --from=lclstream_api config/lclstream_api.yaml /etc/lclstream_api.yaml
+COPY --from=lclstream_api config/psik.json /etc/psik.json
+ENV PATH=/app/.venv/bin:$PATH
+CMD ["uvicorn", "lclstream_api.server:app"]

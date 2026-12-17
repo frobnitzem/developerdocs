@@ -19,11 +19,9 @@ profile=${1:?usage: up.sh smoke|bench|auth}
 
 [ -n "${IT_IMAGE_PRODUCER:-}" ] || { [ -f "$IT_OUT/images.env" ] && . "$IT_OUT/images.env"; }
 [ -n "${IT_IMAGE_PRODUCER:-}" ] || { echo "no producer image: run build.sh first" >&2; exit 1; }
-API_IMAGE=${IT_IMAGE_API:-localhost/lclstream-api:latest}
+[ -n "${IT_IMAGE_API:-}" ] || { echo "no API image: run build.sh first" >&2; exit 1; }
+API_IMAGE=$IT_IMAGE_API
 CERT=$IT_VENV/etc/certified
-# The API image is built by hand for now; record which one the run used.
-podman image inspect "$API_IMAGE" --format '{{.Id}} created {{.Created}}' > "$IT_OUT/api-image.txt" \
-    || { echo "no API image $API_IMAGE: build it from src/lclstream_api (see AGENTS.md)" >&2; exit 1; }
 [ -d "$CERT" ] || "$HERE/../setup.sh"
 
 "$HERE/down.sh" quiet

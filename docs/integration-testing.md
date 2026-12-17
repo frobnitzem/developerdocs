@@ -26,26 +26,33 @@ Findings from running it:
   version of this document, and the first commit message, blamed missing
   drain-on-disconnect; that was wrong.) `it_pull` bounds the pull
   (`PULL_TIMEOUT`, 60 s).
-- **Most psik callbacks get `404 Job not found`, and the cause is not auth.**
-  With the `psik` backend (API -> psik_api in the producer container) every job
-  has two records: the API's local one (stamp `.576`) and the remote job psik_api
-  creates (stamp `.782`). psik sends each callback with the *remote* job's stamp
-  (`Callback(jobid=self.stamp)`, `psik/job.py`), and `XferDatabase.lookup_job`
-  indexes jobs by the *local* stamp (`adapters/store/transfers.py`). Replaying
-  callbacks by hand with the test identity: remote stamp -> `404 {"detail":"Job
-  not found."}`; the API's own stamp -> passes the lookup and fails at the
-  signature check (`403 x-hub-signature-256 header is missing!`). mTLS works (the
-  request reaches the handler; HMAC is only checked after the lookup).
-  Effect: the API records only the local `queued` transition; it never sees
-  `active`/`completed` of the remote jobs, so a transfer never completes in the
-  API (the `producer final -> cancel forwarder` and `on_complete` port release
-  paths do not run). Tests pass anyway because the idle timer ends the stream.
-  Open: why it worked before (a `local` backend shares one stamp; an older psik
-  may have shared it across the hop), and how sdfdtn002 (API `dev`) differs. The
-  psana/SLURM failure is a different case (callbacks from a compute node) and is
-  not explained by this. A check that the API's transfer log reaches `completed`
-  for both clients would make this a regression test; it fails today, so it is
-  not in `smoke.sh` yet.
+- **psik callbacks from the remote job got `404 Job not found`; fixed on a branch.**
+  Not auth: mTLS works and the 404 comes before the HMAC check. With the `psik`
+  backend (API -> psik_api in the producer container) each job is two jobs: the
+  API's local record (stamp `.576`) and the remote job psik_api creates (stamp
+  `.782`). psik sends callbacks with the *remote* stamp (`psik/job.py`); the API's
+  `XferDatabase.lookup_job` indexes by the *local* stamp, and the only link, the
+  remote id, is the `info` of the local job's `queued` transition. `lookup_job`
+  now falls back to a linear search of the transition logs for that (branch
+  `fix/callback-remote-jobid` of lclstream_api, with a test). Producer on SLURM and
+  forwarder on `local` (s3df) do not hit this: those jobs share one stamp.
+  `smoke.sh` checks it: the transfer must finalize in the API (`GET
+  /v1/transfers/ID` -> `404 Transfer is not active`) with no callback rejected.
+  Fails on upstream API main, passes on the branch. The psana/SLURM-node failure
+  (callbacks from a compute node) is a separate problem.
+  Residual race: a remote job's very first callbacks (`new`, sometimes `queued`) can
+  arrive before the local job reports the remote id; those are still 404 in
+  principle (not observed in the last runs: all 200).
+- **With callbacks working, new behaviors appear** (not tested yet):
+  1. When the producer reaches a final state, `Transfer.transition` cancels the
+     forwarder ("the forwarder *should* shut down on its own"). A slow consumer
+     could lose the data still queued in the cache. Needs a test with a consumer
+     slower than the producer.
+  2. fastcache's idle timer (`timeout: 5000`) counts from the last *received*
+     message. If the consumer starts late, the cache fills, lclstreamer blocks, the
+     receiver sees no messages, and the cache exits after 5 s with the rest of the
+     events lost. (I saw this by accident, delaying a pull by 25 s.) The timeout
+     must exceed the longest expected consumer start-up delay.
 - **`collected.py` names its output directory after the host** (`benchmarks/<hostname>/...`)
   when run locally. `timing.sh` must direct its output into `results/`, or the
   scrub must cover it.
@@ -53,14 +60,9 @@ Findings from running it:
   `"type": "LockFreePush"`. The profiles use the string.
 - `REMOTE_BIN` is the path of the `remote` client, as in `benchmarks/scripts`.
 
-**Recording the lclstream_api commit.** The API is hand-built, so for now
-`stack/up.sh` writes the id and creation time of the image it used to
-`api-image.txt`. That identifies the image, not the source. When the API image
-is built by `build.sh` (increment "Later"), it joins the sources file as
-`LCLSTREAM_API_SRC` and gets a commit label like the others. Until then, the
-image's source commit would have to be put on the image by whoever builds it
-(`--label org.lclstream.lclstream_api.commit=$(git rev-parse HEAD)`), which
-`up.sh` could then read.
+**The API commit** is recorded like the other sources: `build.sh` builds the API
+image from `LCLSTREAM_API_SRC` and labels it with the commit (and dirty hash), and
+`sources.json` lists it.
 
 Decisions made while implementing:
 
@@ -362,9 +364,9 @@ Each is independently useful and leaves the repo working.
 ### Later
 
 - **Matrix mode**: run a suite over several env files and print a comparison.
-- **`lclstream_api` as a selectable source.** Built like the producer: source
-  from a build context, no `--locked`, `pip freeze`/`uv pip freeze` written to
-  `locks/api.requirements.txt`. Its `uv.lock` is then not used, so the image
+- **`lclstream_api` as a selectable source: done** (increment 5 moved up; see
+  `Containerfile.api`). Built like the producer: source from a build context, no
+  `--locked`, `pip freeze` written to `locks/api.requirements.txt`. Its `uv.lock` is not used, so the image
   contains whatever the dependencies resolve to *today*; the record says what
   that was. (`uv sync --locked` would fail whenever `pyproject.toml` and
   `uv.lock` disagree, which is exactly the case when a dependency such as

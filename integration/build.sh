@@ -3,7 +3,7 @@
 #
 #   ./build.sh [-s sources.env] [--rebuild] [--refresh] [--native] [IMAGE...]
 #
-# IMAGE is one of: fastcache producer.  (Default: all.)  Each image is tagged
+# IMAGE is one of: fastcache producer api.  (Default: all.)  Each image is tagged
 # localhost/lclstream-<image>:<hash of the commits it was built from>, and :latest.
 # Source code enters images only through named build contexts, so podman's layer
 # cache is correct without --no-cache: a changed source invalidates its own COPY
@@ -30,7 +30,7 @@ while [ $# -gt 0 ]; do
     esac
     shift
 done
-[ ${#IMAGES[@]} -gt 0 ] || IMAGES=(fastcache producer)
+[ ${#IMAGES[@]} -gt 0 ] || IMAGES=(fastcache producer api)
 # producer copies its fastcache binary from the fastcache image
 [[ " ${IMAGES[*]} " != *" producer "* || " ${IMAGES[*]} " == *" fastcache "* ]] \
     && true || IMAGES=(fastcache "${IMAGES[@]}")
@@ -40,7 +40,8 @@ mkdir -p "$IT_OUT/locks"
 load_sources "$SOURCES"
 
 # image -> the sources it contains
-declare -A USES=([fastcache]="FASTCACHE" [producer]="FASTCACHE LCLSTREAMER PSIK_API")
+declare -A USES=([fastcache]="FASTCACHE" [producer]="FASTCACHE LCLSTREAMER PSIK_API"
+                  [api]="LCLSTREAM LCLSTREAMER LCLSTREAM_API")
 
 used=()
 for img in "${IMAGES[@]}"; do
@@ -80,6 +81,8 @@ for img in "${IMAGES[@]}"; do
                        | lock_requirements > "$IT_OUT/locks/producer.requirements.txt"
                    podman run --rm --entrypoint cat "$name:$tag" \
                        /usr/share/lclstream/fastcache.packages > "$IT_OUT/locks/fastcache.packages";;
+        api)       podman run --rm --entrypoint pip "$name:$tag" freeze --all \
+                       | lock_requirements > "$IT_OUT/locks/api.requirements.txt";;
         fastcache) podman run --rm --entrypoint cat "$name:$tag" \
                        /usr/share/lclstream/fastcache.packages \
                        > "$IT_OUT/locks/fastcache.packages";;

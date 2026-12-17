@@ -24,8 +24,8 @@ directory, `results/<test>-<UTC timestamp>/`; outside a test run it is
 | # | Script | Depends on | Writes |
 |---|---|---|---|
 | 1 | `setup.sh [-s FILE]` | `python3`; PyPI; `LCLSTREAM_SRC` from the sources file | `$IT_CACHE/venv/` (client tools `certified`, `psik`, `lclstream`) and the test identity in `venv/etc/certified/`; `$IT_CACHE/git/lclstream`, `ctx/lclstream`; `$IT_OUT/locks/venv.requirements.txt` |
-| 2 | `build.sh [-s FILE] [IMAGE...]` | a sources file (`sources.env`); `git`, `podman`, network; `lib/sources.sh`; `containers/Containerfile.*` | `$IT_CACHE/git/<src>` (clones), `ctx/<src>` (clean copies used as build contexts); images `localhost/lclstream-fastcache` and `-producer`, tagged `:<source hash>` and `:latest`; `$IT_OUT/images.env`, `sources.json`, `locks/fastcache.packages`, `locks/producer.requirements.txt` |
-| 3 | `stack/up.sh PROFILE` | step 1 (venv and identity; run on demand); step 2 (`$IT_OUT/images.env`); the API image `localhost/lclstream-api:latest` (built by hand, see AGENTS.md); free ports 4433 and 8000. `bench`: remote-cmd (`REMOTE_BIN` = path of its `remote` client). `auth`: Dex and oauth2-proxy images, `../oauth2/.env`, `dex.sh`, `proxy.sh`, free ports 5556 and 4180 | containers `it-producer`, `it-api` (`it-dex`, `it-proxy` for `auth`); `$IT_OUT/api-image.txt` (id of the API image used); `bench`: `remote_server` on `/run/user/<uid>/benchlocal.sock`, `$IT_OUT/remote_server.log`, `$IT_CACHE/remote_server.pid` |
+| 2 | `build.sh [-s FILE] [IMAGE...]` | a sources file (`sources.env`); `git`, `podman`, network; `lib/sources.sh`; `containers/Containerfile.*` | `$IT_CACHE/git/<src>` (clones), `ctx/<src>` (clean copies used as build contexts); images `localhost/lclstream-fastcache`, `-producer` and `-api`, tagged `:<source hash>` and `:latest`; `$IT_OUT/images.env`, `sources.json`, `locks/fastcache.packages`, `locks/producer.requirements.txt`, `locks/api.requirements.txt` |
+| 3 | `stack/up.sh PROFILE` | step 1 (venv and identity; run on demand); step 2 (`$IT_OUT/images.env`); free ports 4433 and 8000. `bench`: remote-cmd (`REMOTE_BIN` = path of its `remote` client). `auth`: Dex and oauth2-proxy images, `../oauth2/.env`, `dex.sh`, `proxy.sh`, free ports 5556 and 4180 | containers `it-producer`, `it-api` (`it-dex`, `it-proxy` for `auth`); `bench`: `remote_server` on `/run/user/<uid>/benchlocal.sock`, `$IT_OUT/remote_server.log`, `$IT_CACHE/remote_server.pid` |
 | 4 | `smoke.sh` | steps 1-3 (runs them with profile `smoke`); `profiles/lclstreamer-internal.yaml` | `results/smoke-<ts>/`: `checks.tsv`, `build.log`, `it-*.log`, `pull.err`, and the files from steps 1-3 |
 | 4 | `auth.sh` | steps 1-3 (profile `auth`); `../oauth2/get_token.py`, `profiles/lclstreamer-internal.yaml` | `results/auth-<ts>/`: same files |
 | 4 | `timing.sh` | *planned.* Steps 1-3 (profile `bench`); `../benchmarks/scripts/` | *planned:* `results/timing-<ts>/` with the same files plus the timing tables |
@@ -54,6 +54,16 @@ message has arrived for 5 s *after data first flowed*. With the default
 last event. The tests bound the pull (`PULL_TIMEOUT`, default 60 s) and fail with
 "stream ... did not end" instead of hanging. No test relies on connect or
 disconnect events.
+
+## Known failure with `sources.env`
+
+`smoke.sh` ends with a check that the API saw both jobs finish and rejected no
+psik callback. It fails against upstream lclstream_api `main`: callbacks from the
+remote psik job carry that job's id, which the API's lookup does not know (`404
+Job not found`), so transfers never finish in the API. The fix is on the
+`fix/callback-remote-jobid` branch of lclstream_api (a linear search of the
+transition logs); `dev-sources.env` builds the local checkout. Until it merges:
+`LCLSTREAM_API_SRC=<checkout> ./smoke.sh`.
 
 ## Layout
 

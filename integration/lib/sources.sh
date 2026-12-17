@@ -14,7 +14,7 @@
 
 IT_CACHE=${IT_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/lclstream-integration}
 declare -A S_SPEC S_COMMIT S_CTX S_DIRTY S_URL S_REF S_LOCAL
-SOURCE_NAMES=(FASTCACHE LCLSTREAMER LCLSTREAM PSIK_API)
+SOURCE_NAMES=(FASTCACHE LCLSTREAMER LCLSTREAM PSIK_API LCLSTREAM_API)
 
 _is_url() { case $1 in *://*|git@*) return 0;; *) return 1;; esac; }
 
@@ -130,7 +130,8 @@ PY
 # it becomes a comment naming the commit (and dirty hash).
 lock_requirements() {
     local map="" n
-    for n in LCLSTREAMER PSIK_API; do
+    for n in "${SOURCE_NAMES[@]}"; do
+        [ -n "${S_SPEC[$n]:-}" ] || continue
         map+="$n|${S_URL[$n]:-}|${S_COMMIT[$n]}|${S_DIRTY[$n]}|${S_LOCAL[$n]}|$(basename "${S_SPEC[$n]%%@*}")"$'\n'
     done
     python3 -c '
@@ -139,17 +140,18 @@ src = {}
 for l in sys.argv[1].splitlines():
     n, url, commit, dirty, local, base = l.split("|")
     src[n] = (url, commit, dirty, local, base)
-# package name -> (source, subdirectory)
+# package name (normalized) -> (source, subdirectory)
 pkg = {"lclstreamer": ("LCLSTREAMER", ""),
        "lclstreamer-models": ("LCLSTREAMER", "libs/lclstreamer-models"),
-       "psik-api": ("PSIK_API", ""), "psik_api": ("PSIK_API", "")}
+       "psik-api": ("PSIK_API", ""), "lclstream": ("LCLSTREAM", ""),
+       "lclstream-api": ("LCLSTREAM_API", "")}
 for line in sys.stdin:
     m = re.match(r"([A-Za-z0-9_.-]+) @ file://(.*)", line)
     if not m:
         print(line, end=""); continue
     name = m.group(1)
-    s, sub = pkg.get(name.lower(), (None, ""))
-    if s is None:
+    s, sub = pkg.get(re.sub(r"[-_.]+", "-", name).lower(), (None, ""))
+    if s is None or s not in src:
         print("# unrecognized local package:", line, end=""); continue
     url, commit, dirty, local, base = src[s]
     tag = commit + (" dirty " + dirty if dirty else "")
