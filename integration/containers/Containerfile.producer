@@ -1,0 +1,54 @@
+# lclstream-producer: psik_api (mTLS job server) + lclstreamer + the fastcache
+# binary.  Replaces example/Containerfile.simple for the integration tests.  Do
+# not run podman directly; use ../build.sh, which supplies the build contexts
+# `lclstreamer` and `psik_api`, FASTCACHE_IMAGE, labels and tag.
+#
+# Pip build only: InternalEventSource and the serializers, no psana.  Python
+# dependencies are resolved freshly (not from a lock file) and the result is
+# recorded by build.sh as a requirements file.
+
+ARG FASTCACHE_IMAGE
+FROM ${FASTCACHE_IMAGE} AS fastcache-img
+
+# ── Python 3.13 environment ──────────────────────────────────────────
+# ubuntu:26.04 ships Python 3.14; certified's pyo3 deps have no 3.14 wheels yet,
+# so build on the trixie python image and copy /usr/local.
+FROM docker.io/python:3.13-slim-trixie AS py-build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        git gcc libhdf5-dev \
+    && rm -rf /var/lib/apt/lists/*
+# mpi4py needs an MPI to build against; bitshuffle compiles against libhdf5-dev
+# above (the final image uses h5py's bundled libs).
+RUN pip install mpi4py bitshuffle hdf5plugin
+
+# Changing REFRESH (build.sh --refresh) re-resolves everything below from PyPI.
+ARG REFRESH=0
+COPY --from=psik_api . /src/psik_api
+RUN pip install /src/psik_api
+
+COPY --from=lclstreamer . /src/lclstreamer
+# lclstreamer-models is not on PyPI; it lives in the repo on current main.
+RUN if [ -d /src/lclstreamer/libs/lclstreamer-models ]; then \
+        pip install /src/lclstreamer/libs/lclstreamer-models; fi \
+    && pip install /src/lclstreamer
+
+# ── Runtime ──────────────────────────────────────────────────────────
+FROM docker.io/ubuntu:26.04
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        file wget ca-certificates openmpi-bin libzmq5 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=fastcache-img /usr/local/bin/lclstream-fastcache /usr/local/bin/lclstream-fastcache
+COPY --from=fastcache-img /usr/share/lclstream/fastcache.packages /usr/share/lclstream/fastcache.packages
+COPY --from=py-build /usr/local /usr/local
+
+# Self-signed cert for dev/local use; mount /etc/certified to override.
+RUN certified init 'LCLStream Producer' --host 127.0.0.1 --host ::1 --host localhost
+
+COPY psik_api.json /etc/psik_api.json
+# Optional: psik inside the container, with local (direct) and api backends.
+COPY psik.json /etc/psik.json
+
+WORKDIR /app/lclstreamer
+CMD ["certified", "serve", "psik_api.main:app", "https://0.0.0.0:4433"]

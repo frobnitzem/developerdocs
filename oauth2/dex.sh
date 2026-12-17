@@ -12,6 +12,6 @@ set +a
 
 envsubst '${LCLSTREAM_CLIENT_SECRET}' < "$SCRIPT_DIR/dex/config.yaml" > "$SCRIPT_DIR/dex/config.live.yaml"
 
-podman run --network host \
+podman run --network host ${NAME:+--name "$NAME"} \
            -v "$SCRIPT_DIR/dex/config.live.yaml:/etc/dex/config.docker.yaml:ro" \
            -d docker.io/dexidp/dex:v2.41.1

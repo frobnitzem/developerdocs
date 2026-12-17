@@ -1,12 +1,10 @@
+# Local stack: this API talks to the producer container's psik_api (:4433),
+# which runs the jobs.  Timing goes to the collector that collected.py starts
+# on the host (host networking, so 127.0.0.1).  No shell braces below: the API
+# runs these scripts through str.format.
 psik:
   prefix: "/tmp/psik"
   backends:
-    # use local if lclstream_api can directly run lclstream-fastcache and lclstreamer
-    #default:
-    #  type: "local"
-    #
-    # This targets the containerized producer from
-    # https://github.com/lclstream/developerdocs
     default:
       type: psik
       attributes:
@@ -16,52 +14,53 @@ psik:
 
 callback_url: "https://localhost:8000/v1/callback"
 
-# Auth for this test: the proxy forwards a Bearer JWT (forwarded_jwt, signature
-# already checked by oauth2-proxy); the producer's callbacks arrive with a client
-# certificate on :8000 (mtls).
 auth:
-  type: chain
-  backends:
-    - type: forwarded_jwt
-    - type: mtls
+  type: mtls
 
 forwarder:
   ip: "127.0.0.1"
   start_port: 42001
   end_port:   42100
-
   jobspec:
     name: "fastcache"
     backend: "default"
     resources:
-      duration: 80
+      duration: 120
       node_count: 1
       processes_per_node: 1
       cpu_cores_per_process: 1
     environment:
       CERTIFIED_CONFIG: "/etc/certified"
     script: |
+      TIMING=tcp://127.0.0.1:30777/current
+      ID=$(echo "{internal_url}" | sed 's/.*://')
       cat >config.json <<__CONFIG__
           {{ "inurl": "{internal_url}",
              "outurl": "{external_url}",
-             "type": 4,
+             "type": "LockFreePush",
              "helper_threads": 0,
              "num_workers": 1,
              "io_threads": 16,
              "hwm": 10,
-             "verbose": true
+             "verbose": true,
+             "metrics": true,
+             "metrics_interval": 1,
+             "cache_id": $ID,
+             "expected_producers": 1
           }}
       __CONFIG__
+      python3 /bench/scripts/gather_fastcache.py --cache-id $ID --timing $TIMING --idle 5 &
       lclstream-fastcache config.json
+      wait
 
 lclstreamer:
   jobspec:
     name: "lclstreamer"
     backend: "default"
     resources:
-      duration: 60
+      duration: 120
       node_count: 1
-      processes_per_node: 2
+      processes_per_node: 1
       cpu_cores_per_process: 1
     environment:
       CERTIFIED_CONFIG: "/etc/certified"

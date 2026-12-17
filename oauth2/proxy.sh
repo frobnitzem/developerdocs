@@ -17,7 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # 16 random bytes as 32 hex chars (valid AES-128 key length for cookie encryption)
 COOKIE_SECRET=$(openssl rand -hex 16)
 
-podman run --network host \
+podman run --network host ${NAME:+--name "$NAME"} \
     -d quay.io/oauth2-proxy/oauth2-proxy:latest \
     --provider=oidc \
     --oidc-issuer-url=http://127.0.0.1:5556/dex \

@@ -1,0 +1,68 @@
+# Integration tests
+
+Build the LCLStream stack (fastcache, lclstreamer, psik_api, lclstream_api) from
+selectable sources, start it in containers, and run tests against it. The plan
+and rationale are in [`../docs/integration-testing.md`](../docs/integration-testing.md).
+
+```bash
+./smoke.sh                          # one transfer, end to end (sources.env)
+./auth.sh                           # oauth2-proxy + Dex + JWT checks
+FASTCACHE_SRC=https://github.com/frobnitzem/fastcache@dev ./smoke.sh
+SOURCES=dev-sources.env ./smoke.sh  # a whole set of unmerged sources
+```
+
+Each test script does the whole sequence below itself (build, stack up, checks,
+stack down, scrub), so you normally run only the test script. The other scripts
+can be run alone to debug a step.
+
+## Script sequence
+
+`IT_CACHE` is `~/.cache/lclstream-integration`. `IT_OUT` is the run's results
+directory, `results/<test>-<UTC timestamp>/`; outside a test run it is
+`$IT_CACHE/last`.
+
+| # | Script | Depends on | Writes |
+|---|---|---|---|
+| 1 | `setup.sh [-s FILE]` | `python3`; PyPI; `LCLSTREAM_SRC` from the sources file | `$IT_CACHE/venv/` (client tools `certified`, `psik`, `lclstream`) and the test identity in `venv/etc/certified/`; `$IT_CACHE/git/lclstream`, `ctx/lclstream`; `$IT_OUT/locks/venv.requirements.txt` |
+| 2 | `build.sh [-s FILE] [IMAGE...]` | a sources file (`sources.env`); `git`, `podman`, network; `lib/sources.sh`; `containers/Containerfile.*` | `$IT_CACHE/git/<src>` (clones), `ctx/<src>` (clean copies used as build contexts); images `localhost/lclstream-fastcache` and `-producer`, tagged `:<source hash>` and `:latest`; `$IT_OUT/images.env`, `sources.json`, `locks/fastcache.packages`, `locks/producer.requirements.txt` |
+| 3 | `stack/up.sh PROFILE` | step 1 (venv and identity; run on demand); step 2 (`$IT_OUT/images.env`); the API image `localhost/lclstream-api:latest` (built by hand, see AGENTS.md); free ports 4433 and 8000. `bench`: remote-cmd (`REMOTE_BIN` = path of its `remote` client). `auth`: Dex and oauth2-proxy images, `../oauth2/.env`, `dex.sh`, `proxy.sh`, free ports 5556 and 4180 | containers `it-producer`, `it-api` (`it-dex`, `it-proxy` for `auth`); `$IT_OUT/api-image.txt` (id of the API image used); `bench`: `remote_server` on `/run/user/<uid>/benchlocal.sock`, `$IT_OUT/remote_server.log`, `$IT_CACHE/remote_server.pid` |
+| 4 | `smoke.sh` | steps 1-3 (runs them with profile `smoke`); `profiles/lclstreamer-internal.yaml` | `results/smoke-<ts>/`: `checks.tsv`, `build.log`, `it-*.log`, `pull.err`, and the files from steps 1-3 |
+| 4 | `auth.sh` | steps 1-3 (profile `auth`); `../oauth2/get_token.py`, `profiles/lclstreamer-internal.yaml` | `results/auth-<ts>/`: same files |
+| 4 | `timing.sh` | *planned.* Steps 1-3 (profile `bench`); `../benchmarks/scripts/` | *planned:* `results/timing-<ts>/` with the same files plus the timing tables |
+| 5 | `stack/down.sh` | nothing (only touches containers named `it-*` and the `remote_server` pid recorded by `up.sh`) | removes the containers, the socket and the pid file |
+
+A test script ends by saving the container logs, running `stack/down.sh`, and
+scrubbing the host name, user name and home directory from the results. The
+checks are recorded in `checks.tsv` (name, `pass`/`fail`/`skip`, seconds).
+
+## Sources
+
+`sources.env` gives the sources a test runs against (default: upstream `main`).
+Each value is `URL@ref` or a local directory; set a variable in the environment
+to override one. `dev-sources.env` is an example for unmerged work (fastcache
+`dev` with drain-on-disconnect and metrics, a local lclstreamer with `--timing`).
+
+Source code reaches an image only through a named build context, so podman's
+layer cache is correct without `--no-cache`. `build.sh --help` has the options.
+
+## Known failures with `sources.env`
+
+- fastcache `main` has no drain-on-disconnect: all the data arrives but
+  `lclstream pull` never sees the end of the stream. `smoke.sh` and `auth.sh`
+  fail with `stream ... did not end within 60s (1500 entries arrived)`. They pass
+  with `FASTCACHE_SRC=https://github.com/frobnitzem/fastcache@dev`. Temporary,
+  until the drain PR is merged.
+
+## Layout
+
+```
+sources.env, dev-sources.env   source sets
+setup.sh build.sh              steps 1-2
+stack/up.sh stack/down.sh      steps 3, 5
+smoke.sh auth.sh               step 4
+lib/                           common.sh (checks, results, pull), sources.sh (resolve, provenance)
+containers/                    Containerfile.fastcache, Containerfile.producer, psik configs
+profiles/<profile>/            lclstream_api.yaml per profile; profiles/serve.py
+profiles/lclstreamer-internal.yaml   the transfer request the tests send
+results/                       git-ignored
+```

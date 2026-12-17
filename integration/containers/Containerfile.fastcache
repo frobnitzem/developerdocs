@@ -1,0 +1,35 @@
+# lclstream-fastcache: the forwarder binary, built with make from the named
+# build context `fastcache`.  Do not run podman directly; use ../build.sh, which
+# supplies the context, labels and tag.
+#
+# Build dependencies are what fastcache's vcpkg.json lists: boost-lockfree
+# (header-only), cppzmq, nlohmann-json.  Debian's versions are used, and the
+# resulting package list is saved in the image (see /usr/share/lclstream).
+
+FROM docker.io/debian:trixie-slim AS build
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        g++ make libzmq3-dev cppzmq-dev libboost-dev nlohmann-json3-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+COPY --from=fastcache . /src
+
+# The Makefile defaults to an s3df conda PREFIX and -march=native.  An image may
+# be shipped to another machine, so build for a baseline CPU instead
+# (--build-arg MARCH=native for a local-only image).
+ARG MARCH=x86-64-v2
+ARG RUN_TESTS=1
+RUN make -j"$(nproc)" PREFIX=/usr \
+        CXXFLAGS="-std=c++20 -Wall -Wextra -O3 -march=$MARCH" \
+        lclstream-fastcache \
+    && if [ "$RUN_TESTS" = 1 ]; then \
+        timeout 300 make PREFIX=/usr CXXFLAGS="-std=c++20 -Wall -Wextra -O3 -march=$MARCH" test; fi
+RUN dpkg-query -W -f '${Package}=${Version}\n' \
+        g++ make libzmq3-dev libzmq5 cppzmq-dev libboost-dev nlohmann-json3-dev \
+        > /packages.txt
+
+FROM docker.io/debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends libzmq5 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=build /src/lclstream-fastcache /usr/local/bin/lclstream-fastcache
+COPY --from=build /packages.txt /usr/share/lclstream/fastcache.packages

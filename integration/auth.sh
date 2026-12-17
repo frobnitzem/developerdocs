@@ -1,116 +1,28 @@
 #!/bin/bash
-# End-to-end test for lclstream-api with oauth2-proxy + Dex JWT validation.
+# Auth tests: oauth2-proxy + Dex JWT validation in front of lclstream-api.
+#
+#   ./auth.sh                  (SOURCES=file to choose sources; default sources.env)
 #
 # Port layout:
-#   :4433  psik_api (producer, mTLS)
-#   :5556  Dex OIDC provider
-#   :4180  oauth2-proxy  (/v1/* JWT-protected, upstream → :8000)
-#   :8000  lclstream-api (no client cert required; direct for /v1/callbacks)
-#
-# Tests:
-#   1. Unauthed request to proxy → 401
-#   2. Acquire alice's JWT from Dex
-#   3. Authed request through proxy with alice's JWT → not 401
-#   4. Direct request to :8000 without credentials → 401
-#   5. mTLS direct request to :8000 with client cert → not 401
-#   6. Transfer creation + data pull through proxy (alice)
-#   7. Acquire bob's JWT; cross-user isolation check (skipped until API reads X-Auth-Request-Email)
+#   :4433  psik_api (producer, mTLS)       :5556  Dex OIDC provider
+#   :4180  oauth2-proxy (/v1/* JWT-protected, upstream :8000)
+#   :8000  lclstream-api (JWT or mTLS)
 #
 # Prerequisites (one-time):
 #   podman pull docker.io/dexidp/dex:v2.41.1
 #   podman pull quay.io/oauth2-proxy/oauth2-proxy:latest
-#
-# Usage: ./test_e2e.sh
-
 set -euo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/lib/common.sh"
+OAUTH2=$HERE/../oauth2
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$SCRIPT_DIR"
+command -v curl   >/dev/null || { echo "'curl' not found" >&2; exit 1; }
+command -v podman >/dev/null || { echo "'podman' not found" >&2; exit 1; }
+it_begin auth
+it_stack auth
 
-VIRTUAL_ENV="${VIRTUAL_ENV:-$SCRIPT_DIR/venv}"
-TIMEOUT=${TIMEOUT:-90}
-
-PRODUCER_CTR=""
-API_CTR=""
-DEX_CTR=""
-PROXY_CTR=""
-
-cleanup() {
-    local exit_code=$?
-    for ctr in "$PROXY_CTR" "$DEX_CTR" "$API_CTR" "$PRODUCER_CTR"; do
-        [ -n "$ctr" ] && { podman stop "$ctr" 2>/dev/null; podman rm "$ctr" 2>/dev/null; } || true
-    done
-    exit $exit_code
-}
-trap cleanup EXIT
-
-fail() { echo "FAIL: $*" >&2; exit 1; }
-pass() { echo "PASS: $*"; }
-skip() { echo "SKIP: $*"; }
-
-wait_for_port() {
-    local label=$1 port=$2 i=0
-    echo "  waiting for $label on :$port..."
-    while ! (echo > /dev/tcp/localhost/"$port") 2>/dev/null; do
-        sleep 1
-        i=$((i+1))
-        [ $i -lt $TIMEOUT ] || fail "$label did not open :$port within ${TIMEOUT}s"
-    done
-}
-
-# ── Prerequisites ─────────────────────────────────────────────────────────────
-if ! [ -x "$VIRTUAL_ENV/bin/python" ]; then
-    echo "Creating virtual environment at $VIRTUAL_ENV."
-    python3 -m venv "$VIRTUAL_ENV"
-fi
-export VIRTUAL_ENV
-export PATH="$VIRTUAL_ENV/bin:$PATH"
-
-export CERTIFIED_CONFIG="${CERTIFIED_CONFIG:-$VIRTUAL_ENV/etc/certified}"
-
-if ! [ -d "$CERTIFIED_CONFIG" ]; then
-    if [ -x "$VIRTUAL_ENV/bin/uv" ]; then
-        PIP="$VIRTUAL_ENV/bin/uv pip"
-    else
-        PIP="$VIRTUAL_ENV/bin/pip"
-        [ -x "$PIP" ] || fail "\$VIRTUAL_ENV does not contain uv or pip"
-    fi
-    echo "Initializing certified identity at $CERTIFIED_CONFIG"
-    # lclstream is not on PyPI; LCLSTREAM_PKG may point at a local checkout.
-    $PIP install certified "${LCLSTREAM_PKG:-lclstream @ git+https://github.com/lclstream/lclstream.git}"
-    certified init --host localhost --host 127.0.0.1 'Test Developer'
-fi
-
-command -v curl      >/dev/null || fail "'curl' not found"
-command -v podman    >/dev/null || fail "'podman' not found"
-command -v lclstream >/dev/null || fail "'lclstream' not in PATH or venv; install it from github.com/lclstream/lclstream"
-
-# Helper: convert a YAML file to a JSON string (requires pyyaml, installed with lclstream)
 yaml_to_json() { python3 -c "import sys,yaml,json; print(json.dumps(yaml.safe_load(open(sys.argv[1]))))" "$1"; }
-
-# ── Start containers ──────────────────────────────────────────────────────────
-echo "=== Starting producer container ==="
-PRODUCER_CTR=$(./producer.sh) || fail "producer.sh failed"
-echo "  producer: $PRODUCER_CTR"
-wait_for_port "psik_api" 4433
-
-echo "=== Starting lclstream-api container ==="
-API_CTR=$(./api.sh) || fail "api.sh failed"
-echo "  api: $API_CTR"
-wait_for_port "lclstream-api" 8000
-
-echo "=== Starting Dex OIDC provider ==="
-DEX_CTR=$(./dex.sh) || fail "dex.sh failed"
-echo "  dex: $DEX_CTR"
-wait_for_port "dex" 5556
-
-echo "=== Starting oauth2-proxy ==="
-PROXY_CTR=$(./proxy.sh) || fail "proxy.sh failed"
-echo "  proxy: $PROXY_CTR"
-wait_for_port "oauth2-proxy" 4180
-
-# Give oauth2-proxy a moment to fetch Dex's JWKS (OIDC discovery)
-sleep 3
+cd "$OAUTH2"   # get_token.py and the transfer request live here
 
 # ── Test 1: unauthed request to proxy returns 401 ─────────────────────────────
 echo "=== Test 1: unauthenticated request to proxy ==="
@@ -171,7 +83,7 @@ fi
 
 # ── Test 6: transfer creation + data pull through proxy ──────────────────────
 echo "=== Test 6: create transfer and pull data through proxy ==="
-XFER_JSON=$(yaml_to_json lclstreamer-internal.yaml)
+XFER_JSON=$(yaml_to_json "$HERE/profiles/lclstreamer-internal.yaml")
 ALICE_RESP=$(curl -sk \
     -X POST http://localhost:4180/v1/transfers \
     -H "Authorization: Bearer $ALICE_TOKEN" \
@@ -187,8 +99,8 @@ XFER_URL=$(echo "$ALICE_RESP" | python3 -c \
 [ -n "$XFER_URL" ] || fail "transfer creation returned no 'url' field"
 pass "transfer created: id=$XFER_ID url=$XFER_URL"
 
-ENTRY_COUNT=$(lclstream pull -d "$XFER_URL" | tar tf - | wc -l)
-[ "$ENTRY_COUNT" -gt 0 ] || fail "lclstream pull returned empty tar from $XFER_URL"
+it_pull "$XFER_URL"
+ENTRY_COUNT=$PULLED
 pass "pulled $ENTRY_COUNT HDF5 entries from $XFER_URL"
 
 # ── Test 7: cross-user isolation ─────────────────────────────────────────────
@@ -221,3 +133,4 @@ BOB_CODE=$(curl -sk -o /dev/null -w "%{http_code}" \
 pass "cross-user isolation enforced: bob cannot access alice's transfer ($BOB_CODE)"
 
 echo "=== All tests passed ==="
+echo "results in ${IT_OUT#$IT_ROOT/}"

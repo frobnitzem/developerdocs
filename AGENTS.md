@@ -4,72 +4,87 @@ Operational notes for automated agents and developers running the containerized 
 
 ## Repos and images
 
-| Repo | Containerfile | Image name |
+| Source | Variable in `integration/sources.env` | Image |
 | :--- | :--- | :--- |
-| [github:lclstream/lclstream_api](https://github.com/lclstream/lclstream_api) | `container/Containerfile` | `lclstream-api` |
-| [github:lclstream/developerdocs](https://github.com/lclstream/developerdocs) | `example/Containerfile.simple` | `lclstream-simple` |
+| [github:lclstream/fastcache](https://github.com/lclstream/fastcache) | `FASTCACHE_SRC` | `lclstream-fastcache` (built by `integration/build.sh`) |
+| [github:lclstream/lclstreamer](https://github.com/lclstream/lclstreamer) + `frobnitzem/psik_api` | `LCLSTREAMER_SRC`, `PSIK_API_SRC` | `lclstream-producer` (built by `integration/build.sh`) |
+| [github:lclstream/lclstream](https://github.com/lclstream/lclstream) | `LCLSTREAM_SRC` | none: installed into the test venv by `integration/setup.sh` |
+| [github:lclstream/lclstream_api](https://github.com/lclstream/lclstream_api) (`container/Containerfile`) | not selectable yet | `lclstream-api`, **built by hand** (below) |
 | `docker.io/dexidp/dex` | pulled, not built | `v2.41.1` (pin this; `latest` has breaking config changes) |
 | `quay.io/oauth2-proxy/oauth2-proxy` | pulled, not built | `latest` (v7.x; check `--help` if flags change) |
 
+`example/Containerfile.simple` is the older single-file producer build used by
+`example/README.md`. The tests use `integration/containers/` instead.
+
+## Running the tests
+
+Everything is in `integration/`; see `integration/README.md` for the script
+sequence and what each step reads and writes.
+
+```bash
+cd src/developerdocs/integration
+./smoke.sh      # one transfer, end to end
+./auth.sh       # oauth2-proxy + Dex + JWT checks
+```
+
+Each test script builds the images, starts the stack, runs its checks, stops the
+stack and writes `results/<test>-<UTC timestamp>/`. The sources come from
+`sources.env` (upstream `main`); pick others with `SOURCES=dev-sources.env` or
+`FASTCACHE_SRC=<url@ref or directory> ./smoke.sh`.
+
+Until the fastcache drain PR is merged, upstream `main` delivers the data but never
+ends the stream, so `smoke.sh` and `auth.sh` fail with "stream ... did not end"
+unless run with `dev-sources.env` or `FASTCACHE_SRC=https://github.com/frobnitzem/fastcache@dev`.
+
 ## Building containers
 
-### lclstream-api
+### The producer and fastcache images
+
+```bash
+cd src/developerdocs/integration
+./build.sh                    # sources.env
+./build.sh -s dev-sources.env
+```
+
+Do not pass `--no-cache`. Source code enters an image only through a named build
+context (a clean copy of the source made by `build.sh`), so podman's cache key is
+the content of the source: a moved branch or an edited file rebuilds exactly the
+layers that depend on it. (A `RUN git clone` or `pip install git+...` line is
+cached by its text and would silently keep old code; do not add one.)
+`build.sh --refresh` re-resolves Python dependencies from PyPI, which are
+otherwise resolved only when the source layer is rebuilt. Python dependencies are
+not locked; what was installed is recorded in `results/*/locks/`.
+
+### lclstream-api (by hand, for now)
 
 ```bash
 cd src/lclstream_api
-podman build -f container/Containerfile -t lclstream-api:latest .
-```
-
-**Always use `--no-cache` after source changes.**
-The builder stage (`uv sync --no-editable`) is cached by layer hash.
-If only Python source files changed (not `pyproject.toml` or `uv.lock`), podman may reuse
-the builder layer and the new code will not be in the image.
-
-```bash
 podman build --no-cache -f container/Containerfile -t lclstream-api:latest .
 ```
 
-### lclstream-simple (producer stub)
+This one still needs `--no-cache` after source changes: its builder stage
+(`uv sync --locked --no-editable`) is cached by layer hash, and if only Python
+source files changed (not `pyproject.toml` or `uv.lock`) podman may reuse the
+builder layer without the new code. If a git-sourced dependency (`certified`,
+`psik`, ...) was updated upstream, regenerate the lock first with `uv lock`.
+`stack/up.sh` records the id of the image it used in `api-image.txt`.
 
-```bash
-cd src/developerdocs/example
-podman build --network host -f Containerfile.simple -t lclstream-simple:latest .
-```
+## Stale containers
 
-## Running the oauth2 test suite
+`stack/up.sh` removes containers named `it-*` before starting and refuses to
+start if another program holds a port it needs (4433, 8000; for the auth profile
+also 5556 and 4180), printing the running containers. A previous run killed before
+its cleanup (Ctrl-C, OOM, reboot) is removed by running `stack/down.sh`; it
+touches only the `it-*` containers and the `remote_server` it recorded.
+Never remove other containers to free a port.
 
-```bash
-cd src/developerdocs/oauth2
-bash test_e2e.sh
-```
+### API configuration and `serve.py`
 
-### Stale containers are the most common failure mode
-
-`test_e2e.sh` starts fresh containers and cleans them up on exit. If a previous run was killed
-(Ctrl-C before the trap fired, OOM, reboot), containers may still occupy ports 4433, 5556, 4180,
-and 8000. The `wait_for_port` check will pass immediately against the old container, and the new
-one silently fails to bind. Tests then run against stale code, producing confusing results
-(e.g. `user='none'` on transfer responses when `CurrentUser` was already wired in).
-
-Before running tests, check for and remove stale containers:
-
-```bash
-podman ps --format "{{.ID}} {{.Image}}" \
-  | grep -E "lclstream|dexidp|oauth2-proxy" \
-  | awk '{print $1}' \
-  | xargs -r podman stop
-podman ps -a --format "{{.ID}} {{.Image}}" \
-  | grep -E "lclstream|dexidp|oauth2-proxy" \
-  | awk '{print $1}' \
-  | xargs -r podman rm
-```
-
-### api.sh mounts serve.py from the local directory
-
-`api.sh` does **not** use the image's default `CMD`. It mounts
-`developerdocs/oauth2/serve.py` into the container and runs it directly.
-This means changes to `serve.py` take effect immediately without a rebuild,
-but changes to any other Python source in `lclstream_api` still require a rebuild.
+`stack/up.sh` does **not** use the API image's default `CMD`. It mounts
+`integration/profiles/serve.py` and `integration/profiles/<profile>/lclstream_api.yaml`
+into the container and runs `serve.py`, so changes to either apply on the next
+`up.sh` without a rebuild. Changes to any other Python source in `lclstream_api`
+need an image rebuild.
 
 ### Cookie secret length
 
@@ -113,14 +128,8 @@ the running API will not pick up the change.
 
 ### Dependency pinning
 
-`lclstream_api` uses `uv.lock` with `--locked` sync. If `certified`, `psik`, or other
-git-sourced dependencies are updated upstream, `uv.lock` must be regenerated:
-
-```bash
-cd src/lclstream_api
-uv lock
-podman build --no-cache -f container/Containerfile -t lclstream-api:latest .
-```
-
-Failing to regenerate after an upstream update can cause the build to succeed (cached venv)
-while the running container uses an older version of the dependency.
+`lclstream_api` uses `uv.lock` with `--locked` sync. The producer and fastcache
+images in `integration/` do not: they resolve dependencies at build time and
+record the result (`locks/producer.requirements.txt`, with our own packages as
+`name @ git+URL@commit`, and `locks/fastcache.packages`). To reproduce or deploy a
+tested build, install from that file.
