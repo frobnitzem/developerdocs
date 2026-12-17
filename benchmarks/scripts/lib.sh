@@ -131,11 +131,11 @@ check_stack() {
     need curl
     local c="$CERTIFIED_CONFIG"
     [ -f "$c/id.crt" ] || die "no certified identity in $c (set CERTIFIED_CONFIG)"
-    for spec in "psik_api(producer):4433" "lclstream-api:8000"; do
+    for spec in "lclstream-api:4433"; do
         local name="${spec%%:*}" port="${spec##*:}" code
-        code=$(curl -s --cacert "$c/CA.crt" --cert "$c/id.crt" --key "$c/id.key" \
-               -o /dev/null -w '%{http_code}' --max-time 5 \
-               "https://localhost:$port/v1/transfers" || true)
+	code=$(curl -s --cacert "$c/known_servers/org.crt" --cert "$c/id.crt" --key "$c/id.key" \
+		       -o /dev/null -w '%{http_code}' --max-time 5 \
+		              "https://sdfdtn002.slac.stanford.edu:$port/v1/transfers" || true)
         case "$code" in
             000) die "$name not answering on :$port - start it by hand (example/producer.sh, api.sh)";;
             401|403) die "$name on :$port rejected the client certificate ($code)";;
@@ -162,7 +162,7 @@ start_consumer() {
         local cmd=${REMOTE_CONSUMER:-"lclstream pull -q -d %URL% --timing %TIMING% >/dev/null"}
         cmd=${cmd//%URL%/$url}; cmd=${cmd//%TIMING%/$timing}
         note "remote consumer on $REMOTE: $cmd"
-        timeout "$CASE_TIMEOUT" "$REMOTE_BIN" shell "$REMOTE" --env default "$cmd" >/dev/null 2>"$log" &
+        timeout "$CASE_TIMEOUT" "$REMOTE_BIN" shell "$REMOTE" --env default "$cmd" >"$log" 2>&1 &
     fi
     P=$!
 }
