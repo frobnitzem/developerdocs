@@ -8,8 +8,8 @@ Writes RUN_DIR/figures/cumulative.png and RUN_DIR/tables/summary.csv.
 Stages and what each raw file gives:
   fastcache.in / fastcache.out   one record per message window (exact steps)
   producer / consumer            windowed records: bytes over [t0, ts] per window
-                                 (LCLSTREAM_TIMING_WINDOW), each drawn as a ramp
-                                 (dashed); a run with one window is one ramp.
+                                 (LCLSTREAM_TIMING_WINDOW); windows are summed as
+                                 ramps into one dashed aggregate curve.
 
 Event time: the record's "ts" (the cache's own clock) for fastcache, which is
 1 ms resolution; "ts" for wrapper stages.  Everything is shifted by the
@@ -66,15 +66,27 @@ def load_stage(run_dir, stage, offsets):
 
 
 def curve(recs):
-    """Step points (t, cumulative bytes); aggregates become a ramp."""
-    pts = []
-    total = 0
+    """Step points (t, cumulative bytes).  Per-message records are steps; windowed
+    records (bytes over [t0, t]) are summed as overlapping ramps, so many ranks
+    or dials give one aggregate curve."""
+    ev = []                      # (time, d_rate, d_jump)
     for t, b, n, t0, _ in recs:
-        if t0 is not None:
-            pts += [(t0, total), (t, total + b)]
+        if t0 is not None and t > t0:
+            r = b / (t - t0)
+            ev += [(t0, r, 0.0), (t, -r, 0.0)]
         else:
-            pts += [(t, total), (t, total + b)]
-        total += b
+            ev.append((t, 0.0, b))
+    ev.sort()
+    pts, total, rate, tprev = [], 0.0, 0.0, None
+    for t, dr, dj in ev:
+        if tprev is not None:
+            total += rate * (t - tprev)
+        pts.append((t, total))
+        total += dj
+        rate += dr
+        if dj:
+            pts.append((t, total))
+        tprev = t
     return pts
 
 
@@ -96,9 +108,11 @@ def analyze(run_dir):
         pts = curve(recs)
         curves[s] = pts
         col, ls = STYLE[s]
+        wide = s == "fastcache.in"      # drawn under fastcache.out, which it overlaps
         ax1.plot([(t - t_ref) * 1e3 for t, _ in pts], [b / 1e6 for _, b in pts],
-                 color=col, ls=ls, lw=1.6, label=s)
-        total = pts[-1][1]
+                 color=col, ls=ls, lw=4 if wide else 1.6, alpha=.55 if wide else 1,
+                 zorder=1 if wide else 2, label=s)
+        total = round(pts[-1][1])
         first = (recs[0][3] or recs[0][0]) - t_ref
         last = recs[-1][0] - t_ref
         dur = last - first
@@ -110,8 +124,9 @@ def analyze(run_dir):
                      "measured": "per-message" if recs[0][3] is None else (f"{len(recs)} windows" if len(recs) > 1 else "aggregate"),
                      "gatherer_lag_ms_max": round(max(lat) * 1e3, 2) if lat else ""})
     ax1.set_ylabel("cumulative MB")
-    ax1.set_title(f"{meta['test']}  size={meta.get('size')} B x {meta.get('count')}  "
-                  f"(clock bound ±{bound*1e6:.0f} µs)", fontsize=10)
+    what = (f"{meta['size']} B x {meta['count']}" if meta.get("size") and meta.get("count")
+            else meta.get("run", ""))
+    ax1.set_title(f"{meta['test']}  {what}  (clock bound ±{bound*1e6:.0f} µs)", fontsize=10)
     ax1.legend(frameon=False)
     ax1.grid(alpha=.25)
 
