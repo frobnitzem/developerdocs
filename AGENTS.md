@@ -32,9 +32,9 @@ stack and writes `results/<test>-<UTC timestamp>/`. The sources come from
 `sources.env` (upstream `main`); pick others with `SOURCES=dev-sources.env` or
 `FASTCACHE_SRC=<url@ref or directory> ./smoke.sh`.
 
-Until the fastcache drain PR is merged, upstream `main` delivers the data but never
-ends the stream, so `smoke.sh` and `auth.sh` fail with "stream ... did not end"
-unless run with `dev-sources.env` or `FASTCACHE_SRC=https://github.com/frobnitzem/fastcache@dev`.
+fastcache ends a stream with its idle timer (`"timeout": 5000` in the config the
+API profiles write); with the default `-1` it never exits and `lclstream pull`
+waits forever after the last event. The tests bound the pull and say so.
 
 ## Building containers
 

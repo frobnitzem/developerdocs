@@ -44,7 +44,8 @@ forwarder:
              "num_workers": 1,
              "io_threads": 16,
              "hwm": 10,
-             "verbose": true
+             "verbose": true,
+             "timeout": 5000
           }}
       __CONFIG__
       lclstream-fastcache config.json

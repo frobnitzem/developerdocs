@@ -55,8 +55,8 @@ it_stack() {
 
 # it_pull URL [WANT]: pull a transfer to $IT_OUT/pull.tar and check it.
 # Fails, with the reason, if the stream does not end within $PULL_TIMEOUT (60 s;
-# fastcache without drain-on-disconnect delivers the data but never ends the
-# stream), or if WANT is given and the entry count differs.  Sets PULLED.
+# fastcache ends it with its idle timer, `timeout` in its config), or if WANT is
+# given and the entry count differs.  Sets PULLED.
 it_pull() {
     local url=$1 want=${2:-} rc=0
     timeout "${PULL_TIMEOUT:-60}" lclstream pull -d "$url" >"$IT_OUT/pull.tar" 2>"$IT_OUT/pull.err" || rc=$?

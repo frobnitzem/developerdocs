@@ -40,18 +40,20 @@ checks are recorded in `checks.tsv` (name, `pass`/`fail`/`skip`, seconds).
 `sources.env` gives the sources a test runs against (default: upstream `main`).
 Each value is `URL@ref` or a local directory; set a variable in the environment
 to override one. `dev-sources.env` is an example for unmerged work (fastcache
-`dev` with drain-on-disconnect and metrics, a local lclstreamer with `--timing`).
+`dev` with `expected_producers` and drain, a local lclstreamer with `--timing`).
 
 Source code reaches an image only through a named build context, so podman's
 layer cache is correct without `--no-cache`. `build.sh --help` has the options.
 
-## Known failures with `sources.env`
+## Ending the stream
 
-- fastcache `main` has no drain-on-disconnect: all the data arrives but
-  `lclstream pull` never sees the end of the stream. `smoke.sh` and `auth.sh`
-  fail with `stream ... did not end within 60s (1500 entries arrived)`. They pass
-  with `FASTCACHE_SRC=https://github.com/frobnitzem/fastcache@dev`. Temporary,
-  until the drain PR is merged.
+fastcache ends a stream by idle timer: the API profiles set `"timeout": 5000` in
+the fastcache config, and the cache exits (after draining its queue) once no
+message has arrived for 5 s *after data first flowed*. With the default
+`timeout: -1` it never exits, and `lclstream pull` would wait forever after the
+last event. The tests bound the pull (`PULL_TIMEOUT`, default 60 s) and fail with
+"stream ... did not end" instead of hanging. No test relies on connect or
+disconnect events.
 
 ## Layout
 

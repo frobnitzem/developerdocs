@@ -5,8 +5,8 @@
 #
 # psik_api accepts the jobs, they start fastcache and lclstreamer, the API creates
 # the transfer, and `lclstream pull` receives every event.
-# Needs fastcache with drain-on-disconnect (not yet upstream) to end the stream;
-# without it the data arrives but the pull never finishes, and this fails on the timeout.
+# The stream ends when fastcache's idle timer fires (see profiles/*/lclstream_api.yaml);
+# a pull that never ends fails on PULL_TIMEOUT.
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/common.sh"

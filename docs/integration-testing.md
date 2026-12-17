@@ -19,15 +19,33 @@ Every run records exactly which source commits it tested.
 
 Findings from running it:
 
-- **fastcache `main` cannot end a stream.** All 1500 events arrive, then
-  `lclstream pull` waits forever; with fastcache `dev` (drain-on-disconnect) it
-  finishes in about 6 s. So `smoke.sh` and `auth.sh` fail against `sources.env`
-  until the drain PR is merged. `it_pull` bounds the pull (`PULL_TIMEOUT`, 60 s)
-  and says so. The old oauth2 test would have hung here.
-- **The API logs `404` for most psik callbacks** (the first, state `new`, gets
-  200; `queued`, `active`, `completed` get 404 "Job not found") in every run,
-  including passing ones. The transfers work regardless. Not investigated; probably
-  a job-id lookup in `lclstream_api`.
+- **A stream ends only when fastcache's idle timer fires.** With the default
+  `timeout: -1`, all events arrive and `lclstream pull` then waits forever. The
+  profiles set `"timeout": 5000`; with that, upstream `main` (0a12a84) passes
+  smoke and auth, and `dev`'s disconnect/drain work is not needed. (An earlier
+  version of this document, and the first commit message, blamed missing
+  drain-on-disconnect; that was wrong.) `it_pull` bounds the pull
+  (`PULL_TIMEOUT`, 60 s).
+- **Most psik callbacks get `404 Job not found`, and the cause is not auth.**
+  With the `psik` backend (API -> psik_api in the producer container) every job
+  has two records: the API's local one (stamp `.576`) and the remote job psik_api
+  creates (stamp `.782`). psik sends each callback with the *remote* job's stamp
+  (`Callback(jobid=self.stamp)`, `psik/job.py`), and `XferDatabase.lookup_job`
+  indexes jobs by the *local* stamp (`adapters/store/transfers.py`). Replaying
+  callbacks by hand with the test identity: remote stamp -> `404 {"detail":"Job
+  not found."}`; the API's own stamp -> passes the lookup and fails at the
+  signature check (`403 x-hub-signature-256 header is missing!`). mTLS works (the
+  request reaches the handler; HMAC is only checked after the lookup).
+  Effect: the API records only the local `queued` transition; it never sees
+  `active`/`completed` of the remote jobs, so a transfer never completes in the
+  API (the `producer final -> cancel forwarder` and `on_complete` port release
+  paths do not run). Tests pass anyway because the idle timer ends the stream.
+  Open: why it worked before (a `local` backend shares one stamp; an older psik
+  may have shared it across the hop), and how sdfdtn002 (API `dev`) differs. The
+  psana/SLURM failure is a different case (callbacks from a compute node) and is
+  not explained by this. A check that the API's transfer log reaches `completed`
+  for both clients would make this a regression test; it fails today, so it is
+  not in `smoke.sh` yet.
 - **`collected.py` names its output directory after the host** (`benchmarks/<hostname>/...`)
   when run locally. `timing.sh` must direct its output into `results/`, or the
   scrub must cover it.
@@ -59,7 +77,7 @@ Decisions made while implementing:
   `build.sh --refresh` bumps an `ARG` placed before the install to force it.
 - **`sources.env` defaults to `lclstream/lclstreamer@main`.** That has no
   `--timing`, so the timing suite fails against the default sources until
-  timing is upstreamed. That failure is expected and temporary; `dev-sources.env`
+  timing is upstreamed. (Smoke and auth pass on `main`.) That failure is expected and temporary; `dev-sources.env`
   is how timing runs meanwhile.
 - **lclstreamer on `main` needs `libs/lclstreamer-models`** installed from the
   repo first (it is not on PyPI); the producer Containerfile does this when the
@@ -120,7 +138,7 @@ PSIK_API_SRC=https://github.com/frobnitzem/psik_api@v3.0.0
 ```
 
 ```bash
-# dev-sources.env  (what the timing tests need: metrics, drain, --timing)
+# dev-sources.env  (what the timing tests need: expected_producers, --timing)
 FASTCACHE_SRC=https://github.com/frobnitzem/fastcache@dev
 LCLSTREAMER_SRC=../../lclstreamer          # local checkout; dirty trees are allowed
 LCLSTREAM_SRC=https://github.com/lclstream/lclstream@main
@@ -359,4 +377,4 @@ Each is independently useful and leaves the repo working.
   than patching in the Containerfile.
 - `collected.py` needs `--auto` added to its `remote shell` calls (see above).
 - Drop the `dev-sources.env` overrides, and the expected timing failures against
-  `sources.env`, as fastcache metrics/drain and lclstreamer `--timing` merge.
+  `sources.env`, as fastcache `expected_producers` and lclstreamer `--timing` merge.
