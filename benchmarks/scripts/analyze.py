@@ -22,9 +22,15 @@ import json
 import os
 import sys
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+try:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+except ImportError:                 # tables only (e.g. on sdfdtn002)
+    from unittest.mock import MagicMock
+    plt = MagicMock()
+    plt.subplots.return_value = (MagicMock(), (MagicMock(), MagicMock()))
+    print("analyze: matplotlib not available, skipping figures", file=sys.stderr)
 
 STAGES = ["producer", "fastcache.in", "fastcache.out", "consumer"]
 STYLE = {"producer": ("#4c78a8", "--"), "fastcache.in": ("#f58518", "-"),
@@ -161,6 +167,7 @@ def analyze(run_dir):
     print(run_dir)
     for r in rows:
         print("  ", {k: r[k] for k in r if r[k] != ""})
+    return rows
 
 
 if __name__ == "__main__":

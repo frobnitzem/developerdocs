@@ -1,0 +1,32 @@
+# Sent by the consumer (`lclstream get`) to the API.  The API replaces
+# data_handlers with its own cache URL, so the entry below is a placeholder.
+# Small local version of ../templates/t4_rand_msgpack.yaml: 1 rank x 16 events x 8 MB = 128 MB.
+source_identifier: ""
+skip_incomplete_events: false
+
+event_source:
+    type: InternalEventSource
+    number_of_events_to_generate: 16
+
+data_sources:
+    random:
+        type: GenericRandomNumpyArray
+        array_shape: 2097152
+        array_dtype: float32
+        always_random: False
+
+processing_pipeline:
+    type: BatchProcessingPipeline
+    batch_size: 1
+
+data_serializer:
+    type: MsgpackBinarySerializer
+
+data_handlers:
+  - type: BinaryDataStreamingDataHandler
+    urls: ["tcp://127.0.0.1:1"]
+    distribute: True
+    buffer: 0
+    role: client
+    library: zmq
+    socket_type: push

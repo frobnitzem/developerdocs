@@ -25,7 +25,7 @@ forwarder:
     name: "fastcache"
     backend: "default"
     resources:
-      duration: 120
+      duration: 900
       node_count: 1
       processes_per_node: 1
       cpu_cores_per_process: 1
@@ -46,7 +46,7 @@ forwarder:
              "metrics": true,
              "metrics_interval": 1,
              "cache_id": $ID,
-             "expected_producers": 1
+             "expected_producers": 16
           }}
       __CONFIG__
       python3 /bench/scripts/gather_fastcache.py --cache-id $ID --timing $TIMING --idle 5 &
@@ -58,11 +58,11 @@ lclstreamer:
     name: "lclstreamer"
     backend: "default"
     resources:
-      duration: 120
+      duration: 900
       node_count: 1
-      processes_per_node: 1
+      processes_per_node: 16
       cpu_cores_per_process: 1
     environment:
       CERTIFIED_CONFIG: "/etc/certified"
     script: |
-      lclstreamer --config lclstreamer.json
+      mpirun --allow-run-as-root --oversubscribe -n 16 lclstreamer --config lclstreamer.json
