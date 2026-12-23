@@ -7,6 +7,7 @@ and rationale are in [`../docs/integration-testing.md`](../docs/integration-test
 ```bash
 ./smoke.sh                          # one transfer, end to end (sources.env)
 ./auth.sh                           # oauth2-proxy + Dex + JWT checks
+./timing.sh                         # one measured frozen stream, 16 ranks, 4 receivers
 FASTCACHE_SRC=https://github.com/frobnitzem/fastcache@dev ./smoke.sh
 SOURCES=dev-sources.env ./smoke.sh  # a whole set of unmerged sources
 ```
@@ -28,7 +29,7 @@ directory, `results/<test>-<UTC timestamp>/`; outside a test run it is
 | 3 | `stack/up.sh PROFILE` | step 1 (venv and identity; run on demand); step 2 (`$IT_OUT/images.env`); free ports 4433 and 8000. `bench`: remote-cmd (`REMOTE_BIN` = path of its `remote` client). `auth`: Dex and oauth2-proxy images, `../oauth2/.env`, `dex.sh`, `proxy.sh`, free ports 5556 and 4180 | containers `it-producer`, `it-api` (`it-dex`, `it-proxy` for `auth`); `bench`: `remote_server` on `/run/user/<uid>/benchlocal.sock`, `$IT_OUT/remote_server.log`, `$IT_CACHE/remote_server.pid` |
 | 4 | `smoke.sh` | steps 1-3 (runs them with profile `smoke`); `profiles/lclstreamer-internal.yaml` | `results/smoke-<ts>/`: `checks.tsv`, `build.log`, `it-*.log`, `pull.err`, and the files from steps 1-3 |
 | 4 | `auth.sh` | steps 1-3 (profile `auth`); `../oauth2/get_token.py`, `profiles/lclstreamer-internal.yaml` | `results/auth-<ts>/`: same files |
-| 4 | `timing.sh` | *planned.* Steps 1-3 (profile `bench`); `../benchmarks/scripts/` | *planned:* `results/timing-<ts>/` with the same files plus the timing tables |
+| 4 | `timing.sh` | steps 1-3 (profile `bench`, default `dev-sources.env`: lclstreamer needs `--timing` and `linger`); `REMOTE_BIN` or `remote` on PATH; `../benchmarks/scripts/`; the frozen run of `../benchmarks/examples/rng-vs-frozen.sh` | `results/timing-<ts>/`: `checks.tsv`, the files from steps 1-3, and `benchlocal/<label>-<time>Z/` (`raw/`, `tables/summary.csv`, `figures/cumulative.png`, `output.log`). Passes only if every message arrived |
 | 5 | `stack/down.sh` | nothing (only touches containers named `it-*` and the `remote_server` pid recorded by `up.sh`) | removes the containers, the socket and the pid file |
 
 A test script ends by saving the container logs, running `stack/down.sh`, and
@@ -40,7 +41,7 @@ checks are recorded in `checks.tsv` (name, `pass`/`fail`/`skip`, seconds).
 `sources.env` gives the sources a test runs against (default: upstream `main`).
 Each value is `URL@ref` or a local directory; set a variable in the environment
 to override one. `dev-sources.env` is an example for unmerged work (fastcache
-`dev` with `expected_producers` and drain, a local lclstreamer with `--timing`).
+`dev` with `expected_producers` and drain, lclstreamer `dev` with `--timing` and `linger`).
 
 Source code reaches an image only through a named build context, so podman's
 layer cache is correct without `--no-cache`. `build.sh --help` has the options.
@@ -71,7 +72,7 @@ transition logs); `dev-sources.env` builds the local checkout. Until it merges:
 sources.env, dev-sources.env   source sets
 setup.sh build.sh              steps 1-2
 stack/up.sh stack/down.sh      steps 3, 5
-smoke.sh auth.sh               step 4
+smoke.sh auth.sh timing.sh     step 4
 lib/                           common.sh (checks, results, pull), sources.sh (resolve, provenance)
 containers/                    Containerfile.fastcache, Containerfile.producer, psik configs
 profiles/<profile>/            lclstream_api.yaml per profile; profiles/serve.py

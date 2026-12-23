@@ -91,12 +91,16 @@ def remote_script(cfg: dict, compute: bool, job: str = "") -> str:
     salloc = (f"salloc -J {name} -N{c.get('nodes', 1)} -A{c['account']} "
               f"-t{c['time']}")
     # optional: qos (OLCF), constraint and cpus_per_task (NERSC)
+    if "reservation" in c:
+        salloc += f" --reservation {c['reservation']}"
     if "qos" in c:
         salloc += f" -q{c['qos']}"
     if "constraint" in c:
         salloc += f" -C {c['constraint']}"
     if "cpus_per_task" in c:
         salloc += f" -c {c['cpus_per_task']}"
+    if "gpus_per_task" in c:
+        salloc += f" -G {c['gpus_per_task']}"
     salloc += " sleep infinity"
     return s + COMPUTE_BODY.format(job=shlex.quote(job), name=name,
                                    salloc=shlex.quote(salloc), d=d, server=server)

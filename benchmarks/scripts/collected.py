@@ -2,7 +2,7 @@
 """Run one command with timing collection, and print whether it worked.
 
     collected.py [--remote R] [--out DIR] [--port N] [--collector-host H]
-                 [--timeout S] LABEL CMD [ARG...]
+                 [--timeout S] [--expect-messages N] LABEL CMD [ARG...]
 
 CMD runs on this host, or on R through remote-cmd (`remote shell R --env
 default`).  This host runs the timing collector and is the reference clock.
@@ -11,7 +11,9 @@ LCLSTREAM_TIMING / LCLSTREAMER_TIMING = tcp://HOST:PORT/RUN.
 
 Output: DIR/<R or this host>/<LABEL>-<UTC time>Z/ with raw/ (timing records),
 clock_*.json, meta.json, args.json, output.log (CMD's stdout+stderr), figures/,
-tables/.  Last line printed: ok|FAIL, drops, rates, start latency, runtime.
+tables/.  --expect-messages N is written to args.json; the verdict (and
+compare.py) fail a run whose consumer saw a different message count.
+Last line printed: ok|FAIL, drops, rates, start latency, runtime.
 """
 import argparse
 import contextlib
@@ -95,9 +97,13 @@ def verdict(run_dir, t_start, t_end):
         if recs:
             first = (recs[0][3] or recs[0][0]) - t_start
             break
+    want = json.loads((run_dir / "args.json").read_text()).get("expect_messages")
+    got = int(st["consumer"]["messages"]) if "consumer" in st else 0
+    short = "" if want is None or got == want else f"  messages={got} expected={want}"
     text = (f"drops={drops}  cache_in={rate('fastcache.in')}  consumer={rate('consumer')}  "
             f"start={first:.1f}s  run={t_end - t_start:.1f}s")
-    return bytes_equal and drops == 0, text if bytes_equal else text + "  (stage byte totals differ)"
+    text += short
+    return bytes_equal and drops == 0 and not short, text if bytes_equal else text + "  (stage byte totals differ)"
 
 
 def main():
@@ -108,6 +114,7 @@ def main():
     ap.add_argument("--collector-host",
                     default=os.environ.get("COLLECTOR_HOST") or socket.gethostbyname(socket.getfqdn()))
     ap.add_argument("--timeout", type=float, default=1800)
+    ap.add_argument("--expect-messages", type=int, help="messages the consumer must receive")
     ap.add_argument("label")
     ap.add_argument("cmd", nargs=argparse.REMAINDER)
     a = ap.parse_args()
@@ -126,7 +133,8 @@ def main():
         link.symlink_to(target)
     timing = f"tcp://{a.collector_host}:{a.port}/{run_id}"
     (run_dir / "args.json").write_text(json.dumps(
-        {"label": a.label, "remote": a.remote, "cmd": cmd, "timing": timing}, indent=1))
+        {"label": a.label, "remote": a.remote, "cmd": cmd, "timing": timing,
+         "expect_messages": a.expect_messages}, indent=1))
     print(f"== {a.label}  remote={a.remote or 'local'}  -> {run_dir}\n   {shlex.join(cmd)}")
 
     collector = subprocess.Popen([sys.executable, str(HERE / "collector.py"), "--port", str(a.port),

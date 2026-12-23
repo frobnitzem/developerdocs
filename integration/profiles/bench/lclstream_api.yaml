@@ -65,4 +65,8 @@ lclstreamer:
     environment:
       CERTIFIED_CONFIG: "/etc/certified"
     script: |
+      # The API's handler leaves linger at 0, which drops queued messages when a
+      # rank exits; wait for them.  Needs a lclstreamer with the linger option
+      # (dev-sources.env).  No braces: str.format.
+      python3 -c "import json;d=json.load(open('lclstreamer.json'));[h.__setitem__('linger',-1) for h in d['data_handlers']];json.dump(d,open('lclstreamer.json','w'),indent=2)"
       mpirun --allow-run-as-root --oversubscribe -n 16 lclstreamer --config lclstreamer.json

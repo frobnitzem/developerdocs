@@ -62,7 +62,7 @@ if [ "$profile" = bench ]; then
     echo $! > "$IT_CACHE/remote_server.pid"
     for _ in $(seq 20); do [ -S "$SOCK" ] && break; sleep 0.5; done
     # --auto: the server is a private (0600) unix socket on this host.
-    "$RB/remote" shell benchlocal --auto --setenv default ". $IT_VENV/bin/activate" >/dev/null
+    "$RB/remote" shell benchlocal --auto --setenv default ". $IT_VENV/bin/activate && cd $IT_ROOT/.." >/dev/null
 fi
 
 tls=(--cacert "$CERT/CA.crt" --cert "$CERT/id.crt" --key "$CERT/id.key")

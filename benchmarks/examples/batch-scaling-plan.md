@@ -35,10 +35,12 @@ lclstreamer ...` (before: a bare `lclstreamer`, one rank, whatever the number),
 and the cache's `expected_producers` must equal the rank count (16). Change all
 three together. The job `duration` is 900 s.
 
-The producer image's lclstreamer has no `linger` option (S3DF's has: its
-profile patches `linger: -1` so a finishing rank does not drop queued
-messages). Locally no drops were seen (`drops=0`), and the verdict line checks
-it for every run.
+The profile also patches `linger: -1` into the request's data handler, as the
+S3DF profile does: with the API's default (0) a rank that exits drops its queued
+messages, and every run came up short of its expected message count. The option
+exists only in a lclstreamer from `integration/dev-sources.env`; an image built
+from `sources.env` (upstream main) rejects the request. Check the producer image
+before a sweep, and always pass `--expect-messages` (the driver does).
 
 ## Reading local numbers
 

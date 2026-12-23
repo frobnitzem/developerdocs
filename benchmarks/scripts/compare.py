@@ -7,10 +7,11 @@ NAME-bB-pN (B = batch size).
 
 Rows are NAME (test_rng, test_frozen, ...), columns the parallelism N.  With
 NAME-bB-pN labels, rows are NAME-pN and columns the batch size B.  Each cell
-is the consumer rate in GB/s, with `!` after it if the run lost data or failed
-its checks.  When two runs share a label the newest wins.
+is the consumer rate in GB/s, with `!` after it if the run lost data, received other than
+the expected message count, or failed its checks.  When two runs share a label the newest wins.
 """
 import csv
+import json
 import re
 import sys
 from pathlib import Path
@@ -25,7 +26,9 @@ def cell(run):
     stages = [s for s in ("producer", "fastcache.in", "fastcache.out", "consumer") if s in rows]
     drops = int(rows[stages[0]]["messages"]) - int(rows["consumer"]["messages"])
     equal = len({rows[s]["bytes"] for s in stages}) == 1
-    return float(rows["consumer"]["mean_MBps"]) / 1e3, (drops != 0 or not equal)
+    want = json.loads((run / "args.json").read_text()).get("expect_messages") if (run / "args.json").exists() else None
+    short = want is not None and int(rows["consumer"]["messages"]) != want
+    return float(rows["consumer"]["mean_MBps"]) / 1e3, (drops != 0 or not equal or short)
 
 
 def main():
